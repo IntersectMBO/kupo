@@ -12,6 +12,7 @@ import Kupo.Prelude
 
 import Kupo.Data.Cardano
     ( BinaryData
+    , Metadata
     , Script
     , ScriptHash
     , addressFromBytes
@@ -20,19 +21,26 @@ import Kupo.Data.Cardano
     , binaryDataToBytes
     , datumHashFromText
     , datumHashToText
+    , fromAllegraMetadata
     , fromAllegraScript
     , fromAlonzoData
+    , fromAlonzoMetadata
     , fromAlonzoScript
     , fromBabbageData
     , fromBabbageMetadata
     , fromBabbageOutput
     , fromBabbageScript
     , fromConwayData
+    , fromConwayMetadata
     , fromConwayOutput
     , fromConwayScript
     , fromDijkstraData
+    , fromMaryMetadata
     , fromMaryScript
+    , fromShelleyMetadata
+    , hasMetadataTag
     , hashBinaryData
+    , hashMetadata
     , hashScript
     , headerHashFromText
     , metadataFromJson
@@ -60,6 +68,7 @@ import Kupo.Data.Cardano
     , slotNoFromText
     , slotNoToText
     , unsafeAssetNameFromBytes
+    , unsafeMetadataHashFromBytes
     , unsafeScriptHashFromBytes
     )
 import Test.Hspec
@@ -231,6 +240,32 @@ spec = parallel $ do
                             & counterexample ("Encoding: " <> BL8.unpack encoded)
                             & counterexample "Malformed JSON encoding."
 
+        -- The plain-map and array forms predate tag 259; all have a non-minimal label.
+        let plainMap = ("plain-map", unsafeDecodeBase16 metadataMap)
+        let shelleyMa = ("Shelley-MA array", shelleyMaAuxData)
+        let alonzo = ("tag 259", alonzoAuxData)
+        forM_ [plainMap] $ \(form, bytes) ->
+            specify ("Shelley " <> form <> " metadata keeps its on-chain bytes") $ do
+                let auxData = unsafeDecodeCborAnn @ShelleyEra "Metadata" decCBOR $ fromStrict bytes
+                keepsMetadataBytes bytes $ fromShelleyMetadata auxData
+        forM_ [plainMap, shelleyMa] $ \(form, bytes) -> do
+            specify ("Allegra " <> form <> " metadata keeps its on-chain bytes") $ do
+                let auxData = unsafeDecodeCborAnn @AllegraEra "Metadata" decCBOR $ fromStrict bytes
+                keepsMetadataBytes bytes $ fromAllegraMetadata auxData
+            specify ("Mary " <> form <> " metadata keeps its on-chain bytes") $ do
+                let auxData = unsafeDecodeCborAnn @MaryEra "Metadata" decCBOR $ fromStrict bytes
+                keepsMetadataBytes bytes $ fromMaryMetadata auxData
+        forM_ [plainMap, shelleyMa, alonzo] $ \(form, bytes) -> do
+            specify ("Alonzo " <> form <> " metadata keeps its on-chain bytes") $ do
+                let auxData = unsafeDecodeCborAnn @AlonzoEra "Metadata" decCBOR $ fromStrict bytes
+                keepsMetadataBytes bytes $ fromAlonzoMetadata auxData
+            specify ("Babbage " <> form <> " metadata keeps its on-chain bytes") $ do
+                let auxData = unsafeDecodeCborAnn @BabbageEra "Metadata" decCBOR $ fromStrict bytes
+                keepsMetadataBytes bytes $ fromBabbageMetadata auxData
+            specify ("Conway " <> form <> " metadata keeps its on-chain bytes") $ do
+                let auxData = unsafeDecodeCborAnn @ConwayEra "Metadata" decCBOR $ fromStrict bytes
+                keepsMetadataBytes bytes $ fromConwayMetadata auxData
+
     context "MetadataHash" $ do
         prop "∀(x :: MetadataHash). metadataHashFromText (metadataHashToText x) === x" $
             forAll genMetadata $ \(x, _) ->
@@ -307,6 +342,18 @@ keepsNativeScriptBytesIn bytes scripts = do
 nativeScriptHash :: ByteString -> ScriptHash
 nativeScriptHash =
     unsafeScriptHashFromBytes . digest (Proxy @Blake2b_224) . BS.cons 0
+
+-- | Kupo keeps the bytes and the label, and its hash is the auxiliary data hash.
+keepsMetadataBytes
+    :: HasCallStack
+    => ByteString
+    -> Metadata
+    -> Expectation
+keepsMetadataBytes bytes metadata = do
+    let auxDataHash = unsafeMetadataHashFromBytes $ digest (Proxy @Blake2b_256) bytes
+    metadataToText metadata `shouldBe` encodeBase16 bytes
+    hashMetadata metadata `shouldBe` auxDataHash
+    metadata `shouldSatisfy` hasMetadataTag 1
 
 --
 -- Fixtures
