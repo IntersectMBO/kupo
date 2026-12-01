@@ -41,6 +41,8 @@
 
 - Kupo now limits the statistics scan of SQLite's `PRAGMA optimize`, which it runs at start-up, after `kupo copy` and on every garbage collection pass. On large databases the unbounded scan could take hours and stall chain sync. See https://github.com/CardanoSolutions/kupo/issues/209.
 
+- The API reference now lists `plutus:v4` as a script language, and its script language table includes Plutus V3 and V4.
+
 #### Removed
 
 N/A

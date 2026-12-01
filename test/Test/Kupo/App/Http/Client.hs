@@ -569,6 +569,7 @@ decodeScript obj = do
             "plutus:v1" -> Just "01"
             "plutus:v2" -> Just "02"
             "plutus:v3" -> Just "03"
+            "plutus:v4" -> Just "04"
             _ -> Nothing
         scriptFromBytes (unsafeDecodeBase16 (prefix <> bytes))
 
