@@ -12,16 +12,26 @@ import Kupo.Prelude
 
 import Kupo.Data.Cardano
     ( BinaryData
+    , Script
+    , ScriptHash
     , addressFromBytes
     , assetNameFromText
     , assetNameToText
     , binaryDataToBytes
     , datumHashFromText
     , datumHashToText
+    , fromAllegraScript
     , fromAlonzoData
+    , fromAlonzoScript
     , fromBabbageData
+    , fromBabbageMetadata
+    , fromBabbageOutput
+    , fromBabbageScript
     , fromConwayData
+    , fromConwayOutput
+    , fromConwayScript
     , fromDijkstraData
+    , fromMaryScript
     , hashBinaryData
     , hashScript
     , headerHashFromText
@@ -38,12 +48,15 @@ import Kupo.Data.Cardano
     , pointToText
     , policyIdFromText
     , policyIdToText
+    , scriptFromAllegraAuxiliaryData
+    , scriptFromAlonzoAuxiliaryData
     , scriptFromBytes
     , scriptHashFromBytes
     , scriptHashFromText
     , scriptHashToBytes
     , scriptHashToText
     , scriptToBytes
+    , scriptsFromOutputs
     , slotNoFromText
     , slotNoToText
     , unsafeAssetNameFromBytes
@@ -53,6 +66,7 @@ import Test.Hspec
     ( Expectation
     , Spec
     , context
+    , expectationFailure
     , parallel
     , shouldBe
     , shouldSatisfy
@@ -82,12 +96,15 @@ import Test.QuickCheck
     , (===)
     )
 
+import qualified Cardano.Ledger.Alonzo.Scripts as Ledger.Alonzo
+import qualified Cardano.Ledger.Core as Ledger.Core
 import qualified Cardano.Ledger.Plutus.Data as Ledger
 import qualified Data.Aeson as Json
 import qualified Data.Aeson.Encoding as Json
 import qualified Data.Aeson.Types as Json
 import qualified Data.ByteString as BS
 import qualified Data.ByteString.Lazy.Char8 as BL8
+import qualified Data.Map.Strict as Map
 import qualified Kupo.Data.Database as DB
 
 spec :: Spec
@@ -131,6 +148,53 @@ spec = parallel $ do
             forAll genScript $ \x ->
                 unsafeScriptHashFromBytes (digest (Proxy @Blake2b_224) (scriptToBytes x))
                     === hashScript x
+
+        -- Indefinite-length arrays; the ledger would re-encode them with definite lengths.
+        let bytes = nonCanonicalNativeScript
+        specify "Allegra witness native script keeps its on-chain bytes" $ do
+            let script = unsafeDecodeCborAnn @AllegraEra "NativeScript" decCBOR $ fromStrict bytes
+            keepsNativeScriptBytes bytes $ fromAllegraScript script
+        specify "Mary witness native script keeps its on-chain bytes" $ do
+            let script = unsafeDecodeCborAnn @MaryEra "NativeScript" decCBOR $ fromStrict bytes
+            keepsNativeScriptBytes bytes $ fromMaryScript script
+        specify "Alonzo witness native script keeps its on-chain bytes" $ do
+            let script = unsafeDecodeCborAnn @AlonzoEra "NativeScript" decCBOR $ fromStrict bytes
+            keepsNativeScriptBytes bytes . fromAlonzoScript $ Ledger.Alonzo.NativeScript script
+        specify "Babbage witness native script keeps its on-chain bytes" $ do
+            let script = unsafeDecodeCborAnn @BabbageEra "NativeScript" decCBOR $ fromStrict bytes
+            keepsNativeScriptBytes bytes . fromBabbageScript $ Ledger.Alonzo.NativeScript script
+        specify "Conway witness native script keeps its on-chain bytes" $ do
+            let script = unsafeDecodeCborAnn @ConwayEra "NativeScript" decCBOR $ fromStrict bytes
+            keepsNativeScriptBytes bytes . fromConwayScript $ Ledger.Alonzo.NativeScript script
+
+        specify "Allegra auxiliary data native script keeps its on-chain bytes" $ do
+            let auxData = unsafeDecodeCborAnn @AllegraEra "AuxiliaryData" decCBOR $ fromStrict shelleyMaAuxData
+            keepsNativeScriptBytesIn bytes $ scriptFromAllegraAuxiliaryData fromAllegraScript auxData mempty
+        specify "Mary auxiliary data native script keeps its on-chain bytes" $ do
+            let auxData = unsafeDecodeCborAnn @MaryEra "AuxiliaryData" decCBOR $ fromStrict shelleyMaAuxData
+            keepsNativeScriptBytesIn bytes $ scriptFromAllegraAuxiliaryData fromMaryScript auxData mempty
+        specify "Alonzo auxiliary data native script keeps its on-chain bytes" $ do
+            let auxData = unsafeDecodeCborAnn @AlonzoEra "AuxiliaryData" decCBOR $ fromStrict alonzoAuxData
+            keepsNativeScriptBytesIn bytes $ scriptFromAlonzoAuxiliaryData fromAlonzoScript auxData mempty
+        specify "Babbage auxiliary data native script keeps its on-chain bytes" $ do
+            let auxData = unsafeDecodeCborAnn @BabbageEra "AuxiliaryData" decCBOR $ fromStrict alonzoAuxData
+            keepsNativeScriptBytesIn bytes $ scriptFromAlonzoAuxiliaryData identity (fromBabbageMetadata auxData) mempty
+        specify "Conway auxiliary data native script keeps its on-chain bytes" $ do
+            let auxData = unsafeDecodeCborAnn @ConwayEra "AuxiliaryData" decCBOR $ fromStrict alonzoAuxData
+            keepsNativeScriptBytesIn bytes $ scriptFromAlonzoAuxiliaryData fromConwayScript auxData mempty
+
+        specify "Babbage reference native script keeps its on-chain bytes" $ do
+            let output = unsafeDecodeCbor @BabbageEra "TxOut" decCBOR $ fromStrict outputWithReferenceScript
+            keepsNativeScriptBytesIn bytes $ scriptsFromOutputs [fromBabbageOutput output] mempty
+        specify "Conway reference native script keeps its on-chain bytes" $ do
+            let output = unsafeDecodeCbor @ConwayEra "TxOut" decCBOR $ fromStrict outputWithReferenceScript
+            keepsNativeScriptBytesIn bytes $ scriptsFromOutputs [fromConwayOutput output] mempty
+
+        specify "the ledger's upgradeScript still re-encodes native scripts (when this fails, remove the local copy)" $ do
+            let script = unsafeDecodeCborAnn @ConwayEra "NativeScript" decCBOR $ fromStrict bytes
+            let upgraded = Ledger.Core.upgradeScript (Ledger.Alonzo.NativeScript script) :: Script
+            when (Ledger.Core.originalBytes upgraded == bytes) $ expectationFailure
+                "cardano-ledger-dijkstra's upgradeScript now keeps native-script bytes (IntersectMBO/cardano-ledger#6296): delete Kupo.Data.Cardano.NativeScript and use Cardano.Ledger.Dijkstra.Scripts.upgradeNativeScript"
 
     context "ScriptHash" $ do
         prop "∀(x :: ScriptHash). scriptHashFromBytes (scriptHashToBytes x) === x" $
@@ -217,3 +281,66 @@ keepsOnChainBytes convert bytes = do
     binaryDataToBytes binaryData `shouldBe` bytes
     DB.binaryData (DB.binaryDataToRow (hashBinaryData binaryData) binaryData) `shouldBe` bytes
     hashBinaryData binaryData `shouldBe` Ledger.hashData datum
+
+keepsNativeScriptBytes
+    :: HasCallStack
+    => ByteString
+    -> Script
+    -> Expectation
+keepsNativeScriptBytes bytes script = do
+    let taggedBytes = BS.cons 0 bytes
+    scriptToBytes script `shouldBe` taggedBytes
+    DB.script (DB.scriptToRow (hashScript script) script) `shouldBe` taggedBytes
+    hashScript script `shouldBe` nativeScriptHash bytes
+    scriptFromBytes taggedBytes `shouldBe` Just script
+
+keepsNativeScriptBytesIn
+    :: HasCallStack
+    => ByteString
+    -> Map ScriptHash Script
+    -> Expectation
+keepsNativeScriptBytesIn bytes scripts = do
+    Map.keys scripts `shouldBe` [nativeScriptHash bytes]
+    traverse_ (keepsNativeScriptBytes bytes) scripts
+
+-- | The on-chain hash: blake2b-224 of the native script tag and the script bytes.
+nativeScriptHash :: ByteString -> ScriptHash
+nativeScriptHash =
+    unsafeScriptHashFromBytes . digest (Proxy @Blake2b_224) . BS.cons 0
+
+--
+-- Fixtures
+--
+
+-- | An all-of a signature and a time start, with indefinite-length arrays.
+nonCanonicalNativeScript :: ByteString
+nonCanonicalNativeScript =
+    unsafeDecodeBase16 $ "9f01" <> "9f" <> "8200581c" <> keyHash <> "8204182a" <> "ff" <> "ff"
+
+-- | Shelley-MA auxiliary data: an array of 'metadataMap' and 'nonCanonicalNativeScript'.
+shelleyMaAuxData :: ByteString
+shelleyMaAuxData =
+    unsafeDecodeBase16 ("82" <> metadataMap <> "81") <> nonCanonicalNativeScript
+
+-- | Alonzo auxiliary data: tag 259 over 'metadataMap' and 'nonCanonicalNativeScript'.
+alonzoAuxData :: ByteString
+alonzoAuxData =
+    unsafeDecodeBase16 ("d90103a200" <> metadataMap <> "0181") <> nonCanonicalNativeScript
+
+-- | Metadata {1: "abc"}, with the label in a non-minimal encoding.
+metadataMap :: Text
+metadataMap =
+    "a1180163616263"
+
+-- | A Babbage output to an enterprise address with 1 ada and 'nonCanonicalNativeScript' as
+-- reference script.
+outputWithReferenceScript :: ByteString
+outputWithReferenceScript =
+    fields <> BS.pack [0x58, fromIntegral $ BS.length taggedScript] <> taggedScript
+  where
+    fields = unsafeDecodeBase16 $ "a300581d61" <> keyHash <> "011a000f424003d818"
+    taggedScript = unsafeDecodeBase16 "8200" <> nonCanonicalNativeScript
+
+keyHash :: Text
+keyHash =
+    "00112233445566778899aabbccddeeff00112233445566778899aabb"

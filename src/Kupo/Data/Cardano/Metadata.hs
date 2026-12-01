@@ -26,6 +26,9 @@ import Kupo.Data.Cardano.MetadataHash
     ( MetadataHash
     , metadataHashToJson
     )
+import Kupo.Data.Cardano.NativeScript
+    ( upgradeNativeScript
+    )
 import Kupo.Data.Cardano.TransactionId
     ( TransactionId
     , transactionIdToJson
@@ -37,7 +40,6 @@ import Ouroboros.Consensus.Util
 import qualified Cardano.Ledger.Allegra.Scripts as Ledger.Allegra
 import qualified Cardano.Ledger.Api.Era as Ledger
 import qualified Cardano.Ledger.Core as Ledger
-import qualified Cardano.Ledger.Dijkstra.Scripts as Ledger.Dijkstra
 import qualified Cardano.Ledger.Shelley.TxAuxData as Ledger
 import qualified Data.Aeson as Json
 import qualified Data.Aeson.Encoding as Json
@@ -180,12 +182,12 @@ fromShelleyMetadata (ShelleyTxAuxData labels) =
 
 fromAllegraMetadata :: AllegraTxAuxData AllegraEra -> Metadata
 fromAllegraMetadata (AllegraTxAuxData labels timelocks) =
-    AlonzoTxAuxData labels (Ledger.Dijkstra.upgradeTimelock . Ledger.Allegra.translateTimelock <$> timelocks) mempty
+    AlonzoTxAuxData labels (upgradeNativeScript . Ledger.Allegra.translateTimelock <$> timelocks) mempty
 {-# INLINABLE fromAllegraMetadata #-}
 
 fromMaryMetadata :: AllegraTxAuxData MaryEra -> Metadata
 fromMaryMetadata (AllegraTxAuxData labels timelocks) =
-    AlonzoTxAuxData labels (Ledger.Dijkstra.upgradeTimelock . Ledger.Allegra.translateTimelock <$> timelocks) mempty
+    AlonzoTxAuxData labels (upgradeNativeScript . Ledger.Allegra.translateTimelock <$> timelocks) mempty
 {-# INLINABLE fromMaryMetadata #-}
 
 fromAlonzoMetadata :: AlonzoTxAuxData AlonzoEra -> Metadata
@@ -200,7 +202,7 @@ fromBabbageMetadata =
 
 fromConwayMetadata :: AlonzoTxAuxData ConwayEra -> Metadata
 fromConwayMetadata (AlonzoTxAuxData labels timelocks plutus) =
-    AlonzoTxAuxData labels (Ledger.Dijkstra.upgradeTimelock <$> timelocks) plutus
+    AlonzoTxAuxData labels (upgradeNativeScript <$> timelocks) plutus
 {-# INLINABLE fromConwayMetadata #-}
 
 --

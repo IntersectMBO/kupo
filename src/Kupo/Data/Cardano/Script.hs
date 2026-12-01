@@ -12,6 +12,7 @@ import Control.Arrow
     )
 import Kupo.Data.Cardano.NativeScript
     ( NativeScript
+    , upgradeNativeScript
     )
 import Kupo.Data.Cardano.ScriptHash
     ( ScriptHash
@@ -27,7 +28,6 @@ import qualified Cardano.Ledger.Alonzo.Scripts as Ledger.Alonzo
 import qualified Cardano.Ledger.Alonzo.TxAuxData as Ledger.Alonzo
 import qualified Cardano.Ledger.Binary.Plain as Ledger
 import qualified Cardano.Ledger.Core as Ledger.Core
-import qualified Cardano.Ledger.Dijkstra.Scripts as Ledger.Dijkstra
 import qualified Cardano.Ledger.Plutus.Language as Ledger
 
 import qualified Codec.CBOR.Decoding as Cbor
@@ -76,14 +76,14 @@ fromAllegraScript
     :: Ledger.Allegra.Timelock AllegraEra
     -> Script
 fromAllegraScript =
-    Ledger.Alonzo.NativeScript . Ledger.Dijkstra.upgradeTimelock . Ledger.Allegra.translateTimelock
+    Ledger.Alonzo.NativeScript . upgradeNativeScript . Ledger.Allegra.translateTimelock
 {-# INLINABLE fromAllegraScript #-}
 
 fromMaryScript
     :: Ledger.Allegra.Timelock MaryEra
     -> Script
 fromMaryScript =
-    Ledger.Alonzo.NativeScript . Ledger.Dijkstra.upgradeTimelock . Ledger.Allegra.translateTimelock
+    Ledger.Alonzo.NativeScript . upgradeNativeScript . Ledger.Allegra.translateTimelock
 {-# INLINABLE fromMaryScript  #-}
 
 fromAlonzoScript
@@ -97,14 +97,17 @@ fromBabbageScript
     :: Ledger.Alonzo.Script BabbageEra
     -> Script
 fromBabbageScript =
-    Ledger.Core.upgradeScript . Ledger.Core.upgradeScript
+    fromConwayScript . Ledger.Core.upgradeScript
 {-# INLINABLE fromBabbageScript #-}
 
 fromConwayScript
     :: Ledger.Alonzo.Script ConwayEra
     -> Script
-fromConwayScript =
-    Ledger.Core.upgradeScript
+fromConwayScript = \case
+    Ledger.Alonzo.NativeScript script ->
+        Ledger.Alonzo.NativeScript $ upgradeNativeScript script
+    script@Ledger.Alonzo.PlutusScript{} ->
+        Ledger.Core.upgradeScript script
 {-# INLINABLE fromConwayScript #-}
 
 scriptToJson
