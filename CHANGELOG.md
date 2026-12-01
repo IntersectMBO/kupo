@@ -43,6 +43,8 @@
 
 - The API reference now lists `plutus:v4` as a script language, and its script language table includes Plutus V3 and V4.
 
+- When following a Hydra head, Kupo now also indexes the reference scripts created in transaction outputs and the native scripts in transaction auxiliary data, as it does when connected to a node. Before, it indexed only the scripts in the transaction witness set, so `GET /scripts/{script_hash}` returned nothing for those other scripts, and `GET /matches` with `resolve_hashes` left their `script` field empty.
+
 #### Removed
 
 N/A
