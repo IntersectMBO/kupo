@@ -1192,6 +1192,7 @@ components:
             - 'plutus:v1'
             - 'plutus:v2'
             - 'plutus:v3'
+            - 'plutus:v4'
         script:
           type: string
           description: A serialized script (native or Plutus).
@@ -2101,6 +2102,8 @@ paths:
         > | `native`    | `00`               |
         > | `plutus:v1` | `01`               |
         > | `plutus:v2` | `02`               |
+        > | `plutus:v3` | `03`               |
+        > | `plutus:v4` | `04`               |
       parameters:
         - $ref: "#/components/parameters/script-hash"
       responses:
