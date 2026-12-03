@@ -411,6 +411,7 @@ test-suite unit
       Test.Kupo.App.HttpSpec
       Test.Kupo.App.MailboxSpec
       Test.Kupo.AppSpec
+      Test.Kupo.Data.Cardano.Fixture
       Test.Kupo.Data.CardanoSpec
       Test.Kupo.Data.DatabaseSpec
       Test.Kupo.Data.Generators
