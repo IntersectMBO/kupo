@@ -12,10 +12,17 @@ module Kupo.App.ChainSync.Ogmios
 
 import Kupo.Prelude
 
+import Kupo.App.ChainSync
+    ( TraceChainSync (..)
+    )
 import Kupo.App.Mailbox
     ( Mailbox
     , putHighFrequencyMessage
     , putIntermittentMessage
+    )
+import Kupo.Control.MonadLog
+    ( MonadLog (..)
+    , Tracer
     )
 import Kupo.Control.MonadSTM
     ( MonadSTM (..)
@@ -28,6 +35,7 @@ import Kupo.Data.Cardano
     , SlotNo
     , Tip
     , WithOrigin
+    , getPointSlotNo
     , pointSlot
     )
 import Kupo.Data.ChainSync
@@ -35,7 +43,7 @@ import Kupo.Data.ChainSync
     )
 import Kupo.Data.Ogmios
     ( NextBlockResponse (..)
-    , PartialBlock
+    , PartialBlock (..)
     , decodeFindIntersectionResponse
     , decodeNextBlockResponse
     , encodeFindIntersectionRequest
@@ -49,15 +57,18 @@ import qualified Network.WebSockets.Tls as WSS
 runChainSyncClient
     :: forall m.
         ( MonadIO m
+        , MonadLog m
         , MonadSTM m
         , MonadThrow m
         )
-    => Mailbox m (Tip, PartialBlock) (Tip, Point)
+    => Tracer IO TraceChainSync
+    -> IORef Bool -- Whether Kupo has warned about bytes rebuilt from JSON in this run.
+    -> Mailbox m (Tip, PartialBlock) (Tip, Point)
     -> m () -- An action to run before the main loop starts.
     -> [Point]
     -> WS.Connection
     -> m IntersectionNotFoundException
-runChainSyncClient mailbox beforeMainLoop pts ws = do
+runChainSyncClient tr hasWarnedRef mailbox beforeMainLoop pts ws = do
     WS.sendJson ws (encodeFindIntersectionRequest pts)
     WS.receiveJson ws (decodeFindIntersectionResponse (intersectionNotFound pts)) >>= \case
         Left notFound -> do
@@ -70,8 +81,24 @@ runChainSyncClient mailbox beforeMainLoop pts ws = do
                     RollBackward tip point -> do
                         atomically (putIntermittentMessage mailbox (tip, point))
                     RollForward tip block -> do
+                        warnOnRebuiltBytes block
                         atomically (putHighFrequencyMessage mailbox (tip, block))
                 WS.sendJson ws encodeNextBlockRequest
+  where
+    warnOnRebuiltBytes PartialBlock{blockPoint, hasRebuiltBytes} =
+        when hasRebuiltBytes $ do
+            hasWarned <- atomicModifyIORef' hasWarnedRef (\warned -> (True, warned))
+            unless hasWarned $ do
+                logWith tr ChainSyncRebuiltFromJson
+                    { slot = getPointSlotNo blockPoint
+                    , rebuiltHint = rebuiltFromJsonHint
+                    }
+
+rebuiltFromJsonHint :: Text
+rebuiltFromJsonHint = unwords
+    [ "Kupo rebuilt metadata or native scripts from Ogmios' JSON, so their bytes and hashes may differ from the chain."
+    , "Start Ogmios with --include-transaction-cbor; if it already runs with it, this Kupo could not decode its transaction CBOR."
+    ]
 
 --
 -- Exceptions
