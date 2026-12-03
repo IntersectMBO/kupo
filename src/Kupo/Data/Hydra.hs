@@ -9,29 +9,15 @@ import Cardano.Crypto.Hash
     , hashToBytes
     , hashWith
     )
-import Cardano.Ledger.Alonzo.Scripts
-    ( AsIx (..)
-    )
-import Cardano.Ledger.Alonzo.TxWits
-    ( unRedeemers
-    , unTxDats
-    )
-import Cardano.Ledger.Api
-    ( bodyTxL
-    , datsTxWitsL
-    , inputsTxBodyL
-    , outputsTxBodyL
-    , rdmrsTxWitsL
-    , witsTxL
-    )
-import Cardano.Ledger.Conway.Scripts
-    ( ConwayPlutusPurpose (..)
-    )
-import Cardano.Ledger.Core
-    ( TopTx
+import Cardano.Ledger.Binary
+    ( Annotator
+    , DecCBOR
     )
 import Cardano.Ledger.Hashes
     ( unsafeMakeSafeHash
+    )
+import Control.Lens
+    ( (.~)
     )
 import Data.Aeson
     ( (.:)
@@ -54,8 +40,6 @@ import Kupo.Data.Cardano
     , TransactionId
     , Value
     , binaryDataFromBytes
-    , fromConwayData
-    , fromConwayOutput
     , getOutputIndex
     , getTransactionId
     , mkOutput
@@ -68,7 +52,6 @@ import Kupo.Data.Cardano
     , transactionIdToBytes
     , unsafeHeaderHashFromBytes
     , unsafeValueFromList
-    , withReferences
     )
 import Kupo.Data.Ogmios
     ( decodeAddress
@@ -79,7 +62,7 @@ import Kupo.Data.PartialBlock
     , PartialTransaction (..)
     )
 
-import qualified Cardano.Ledger.Api as Ledger
+import qualified Cardano.Ledger.Dijkstra.Core as Ledger
 import qualified Codec.CBOR.Decoding as Cbor
 import qualified Codec.CBOR.Read as Cbor
 import qualified Data.Aeson.Key as Key
@@ -186,51 +169,49 @@ decodeGenesisTxForUTxO id indexOutputs = do
 
 decodePartialTransaction :: Json.Value -> Json.Parser PartialTransaction
 decodePartialTransaction = Json.withObject "PartialTransaction" $ \o -> do
-    hexText <- o .: "cborHex"
+    txType <- o .:? "type"
+    bytes <- o .: "cborHex" >>= decodeBase16'
+    tx <- case txType of
+        Just "Tx DijkstraEra" ->
+            decodeValid @DijkstraEra txType TransactionDijkstra bytes
+        _ ->
+            decodeValid @ConwayEra txType TransactionConway bytes
+    pure $ fromTransaction tx
+  where
+    -- NOTE: Forced to Phase2Valid to keep Kupo's existing Hydra behaviour; the flag was never consulted.
+    decodeValid
+        :: forall era. (Ledger.AlonzoEraTx era, DecCBOR (Annotator (Ledger.Tx Ledger.TopTx era)))
+        => Maybe Text
+        -> (Ledger.Tx Ledger.TopTx era -> Transaction)
+        -> ByteString
+        -> Json.Parser Transaction
+    decodeValid txType constructor bytes =
+        case decodeCborAnn @era "PartialTransaction" decCBOR (fromStrict bytes) of
+            Left e ->
+                fail $ foldMap (\t -> "Hydra transaction of type " <> toString t <> ": ") txType <> show e
+            Right tx ->
+                pure $ constructor $ tx & Ledger.isPhase2ValidTxL .~ Ledger.Phase2Valid
 
-    bytes <- decodeBase16' hexText
-
-    -- NOTE: Hydra currently serialises transactions as Conway-era CBOR. When Hydra upgrades its
-    -- internal transaction encoding to Dijkstra, this line and the fromConway* calls below will
-    -- need to change.
-    tx :: Ledger.Tx TopTx ConwayEra <- case decodeCborAnn @ConwayEra "PartialTransaction" decCBOR (fromStrict bytes) of
-      Left e -> fail $ show e
-      Right tx -> pure tx
-
-    -- NOTE
-    -- This is 'acceptable' for now because:
-    --
-    -- (1) This is only truly required when fetching metadata from a data-source. Kupo does not
-    -- itsself store metadata, so they have no effect when folding over blocks.
-    --
-    -- (2) Hydra does not support fetching metadata of past transactions. If we wanted to support this
-    -- feature for Hydra, we would need to first deal with (1) since Hydra doesn't provide a protocol
-    -- / API for it.
-
-    let body' = tx ^. bodyTxL
-    let id = Ledger.txIdTxBody body'
-    let wits' = tx ^. witsTxL
-    let outputs' = toList (fromConwayOutput <$> body' ^. outputsTxBodyL)
-
-    pure PartialTransaction
-        { id
-        , inputs = toList (body' ^. inputsTxBodyL)
-        , outputs = withReferences 0 id outputs'
-        , datums = Map.map fromConwayData $ unTxDats (wits' ^. datsTxWitsL)
-        , spendRedeemers =
-            Map.foldrWithKey
-                (\purpose (redeemer, _) ->
-                    case purpose of
-                      ConwaySpending (AsIx ix) -> Map.insert (fromIntegral ix) (fromConwayData redeemer)
-                      _ -> identity
-                )
-                mempty
-                (unRedeemers $ wits' ^. rdmrsTxWitsL)
-        , scripts = witnessedScripts @Block (TransactionConway tx)
-        , metadata = Nothing
-        , appliedSubTransactions = []
-        , unappliedSubTransactions = []
-        }
+-- | Hydra does not provide metadata of past transactions, so it is left out
+-- (Kupo does not store it itself, so it has no effect when folding over blocks).
+fromTransaction :: Transaction -> PartialTransaction
+fromTransaction tx = PartialTransaction
+    { id = getTransactionId tx
+    , inputs = txInputs
+    , outputs = mapMaybeOutputs @Block (\ref out _ -> Just (ref, out)) tx
+    , datums = witnessedDatums @Block tx
+    , spendRedeemers = Map.fromList
+        [ (ix, redeemer)
+        | (ix, _) <- zip [0 ..] txInputs
+        , Just redeemer <- [spendRedeemer @Block tx ix]
+        ]
+    , scripts = witnessedScripts @Block tx
+    , metadata = Nothing
+    , appliedSubTransactions = fromTransaction <$> subTransactions @Block tx
+    , unappliedSubTransactions = fromTransaction <$> discardedSubTransactions @Block tx
+    }
+  where
+    txInputs = toList (spentInputs @Block tx)
 
 decodeInput
     :: Json.Value
