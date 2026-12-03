@@ -524,8 +524,8 @@ instance IsBlock Block where
     witnessedScripts = \case
         TransactionByron{} ->
             mempty
-        TransactionShelley{} ->
-            mempty
+        TransactionShelley tx ->
+            fromShelleyScript <$> tx ^. Ledger.witsTxL . Ledger.scriptTxWitsL
         TransactionAllegra tx ->
             ( fromAllegraScript <$> (tx ^. Ledger.witsTxL . Ledger.scriptTxWitsL)
             ) & strictMaybe identity

@@ -12,6 +12,7 @@ import Control.Arrow
     )
 import Kupo.Data.Cardano.NativeScript
     ( NativeScript
+    , upgradeMultiSig
     , upgradeNativeScript
     )
 import Kupo.Data.Cardano.ScriptHash
@@ -29,6 +30,7 @@ import qualified Cardano.Ledger.Alonzo.TxAuxData as Ledger.Alonzo
 import qualified Cardano.Ledger.Binary.Plain as Ledger
 import qualified Cardano.Ledger.Core as Ledger.Core
 import qualified Cardano.Ledger.Plutus.Language as Ledger
+import qualified Cardano.Ledger.Shelley.Scripts as Ledger.Shelley
 
 import qualified Codec.CBOR.Decoding as Cbor
 import qualified Codec.CBOR.Read as Cbor
@@ -71,6 +73,13 @@ scriptFromAlonzoAuxiliaryData liftScript (Ledger.Alonzo.AlonzoTxAuxData _ script
         m0
         scripts
 {-# INLINABLE scriptFromAlonzoAuxiliaryData #-}
+
+fromShelleyScript
+    :: Ledger.Shelley.MultiSig ShelleyEra
+    -> Script
+fromShelleyScript =
+    Ledger.Alonzo.NativeScript . upgradeMultiSig
+{-# INLINABLE fromShelleyScript #-}
 
 fromAllegraScript
     :: Ledger.Allegra.Timelock AllegraEra
