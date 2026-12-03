@@ -5,12 +5,14 @@
 module Kupo.Data.PartialBlock
     ( PartialBlock (..)
     , PartialTransaction(..)
+    , fromTransaction
     ) where
 
 import Kupo.Prelude
 
 import Kupo.Data.Cardano
     ( BinaryData
+    , Block
     , DatumHash
     , HasTransactionId (..)
     , Input
@@ -23,6 +25,7 @@ import Kupo.Data.Cardano
     , Point
     , Script
     , ScriptHash
+    , Transaction
     , TransactionId
     , UnsupportedSubTransactions (..)
     , emptyMetadata
@@ -40,6 +43,9 @@ data PartialBlock = PartialBlock
     , hasTransactionStubs :: !Bool
     -- ^ Whether Ogmios sent the Dijkstra transactions of this block without
     --   their bodies, as Ogmios versions before full Dijkstra support do.
+    , hasRebuiltBytes :: !Bool
+    -- ^ Whether Kupo rebuilt metadata or native scripts of this block from
+    --   JSON, so that their bytes may differ from the chain.
     } deriving (Eq, Show)
 
 -- | A partial transaction, analogous to 'PartialBlock', trimmed down to the
@@ -57,6 +63,24 @@ data PartialTransaction = PartialTransaction
     , unappliedSubTransactions :: ![PartialTransaction]
     -- ^ The Dijkstra sub-transactions of a phase-2 invalid transaction, which the ledger discards.
     } deriving (Eq, Show)
+
+-- | A transaction decoded from its CBOR, read as when Kupo follows a node.
+fromTransaction :: Transaction -> PartialTransaction
+fromTransaction tx = do
+    let inputs = toList $ spentInputs @Block tx
+    PartialTransaction
+        { id = getTransactionId tx
+        , inputs
+        , outputs = mapMaybeOutputs @Block (\ref output _ -> Just (ref, output)) tx
+        , datums = witnessedDatums @Block tx
+        , spendRedeemers = fromList $ mapMaybe
+            (\ix -> (ix,) <$> spendRedeemer @Block tx ix)
+            (take (length inputs) [0 ..])
+        , scripts = witnessedScripts @Block tx
+        , metadata = userDefinedMetadata @Block tx
+        , appliedSubTransactions = fromTransaction <$> subTransactions @Block tx
+        , unappliedSubTransactions = fromTransaction <$> discardedSubTransactions @Block tx
+        }
 
 instance HasTransactionId PartialTransaction where
     getTransactionId = id

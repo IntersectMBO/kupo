@@ -742,7 +742,7 @@ genContinuingBlock utxo txs previousTip = do
     blockPoint <- BlockPoint (next (getPointSlotNo previousTip)) <$> genHeaderHash
     (txs', utxo') <- runStateT (genTransactionSublist txs) utxo
     blockBody <- (txs' <>) <$> evalStateT genPartialTransactions utxo'
-    pure PartialBlock { blockPoint, blockBody, hasTransactionStubs = False }
+    pure PartialBlock { blockPoint, blockBody, hasTransactionStubs = False, hasRebuiltBytes = False }
 
 -- | Generate a list of transactions using and modifying a given utxo. The
 -- generation stops when there's no more utxos or, arbitrarily (1 chance out of
