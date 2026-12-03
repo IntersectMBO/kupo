@@ -36,6 +36,7 @@ import Kupo.Data.Cardano
     , fromMaryMetadata
     , fromMaryScript
     , fromShelleyMetadata
+    , fromShelleyScript
     , hashBinaryData
     , hashScript
     , headerHashFromText
@@ -85,6 +86,7 @@ import Test.Kupo.Data.Cardano.Fixture
     , keepsNativeScriptBytes
     , keepsNativeScriptBytesIn
     , metadataMap
+    , nonCanonicalMultiSig
     , nonCanonicalNativeScript
     , outputWithReferenceScript
     , shelleyMaAuxData
@@ -161,6 +163,13 @@ spec = parallel $ do
             forAll genScript $ \x ->
                 unsafeScriptHashFromBytes (digest (Proxy @Blake2b_224) (scriptToBytes x))
                     === hashScript x
+
+        specify "Shelley witness native script keeps its on-chain bytes, which decode as the same later-era script" $ do
+            let multiSig = unsafeDecodeCborAnn @ShelleyEra "NativeScript" decCBOR $ fromStrict nonCanonicalMultiSig
+            let timelock = unsafeDecodeCborAnn @AllegraEra "NativeScript" decCBOR $ fromStrict nonCanonicalMultiSig
+            keepsNativeScriptBytes nonCanonicalMultiSig $ fromShelleyScript multiSig
+            keepsNativeScriptBytes nonCanonicalMultiSig $ fromAllegraScript timelock
+            Ledger.Core.hashScript @AllegraEra timelock `shouldBe` Ledger.Core.hashScript @ShelleyEra multiSig
 
         -- Indefinite-length arrays; the ledger would re-encode them with definite lengths.
         let bytes = nonCanonicalNativeScript

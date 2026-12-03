@@ -13,6 +13,7 @@ module Test.Kupo.Data.Cardano.Fixture
 
       -- * Fixtures
     , nonCanonicalNativeScript
+    , nonCanonicalMultiSig
     , shelleyMaAuxData
     , alonzoAuxData
     , metadataMap
@@ -87,6 +88,12 @@ keepsMetadataBytes bytes metadata = do
 nonCanonicalNativeScript :: ByteString
 nonCanonicalNativeScript =
     unsafeDecodeBase16 $ "9f01" <> "9f" <> "8200581c" <> keyHash <> "8204182a" <> "ff" <> "ff"
+
+-- | An all-of a signature, with indefinite-length arrays: a Shelley script, which has no time
+-- clauses.
+nonCanonicalMultiSig :: ByteString
+nonCanonicalMultiSig =
+    unsafeDecodeBase16 $ "9f01" <> "9f" <> "8200581c" <> keyHash <> "ff" <> "ff"
 
 -- | Shelley-MA auxiliary data: an array of 'metadataMap' and 'nonCanonicalNativeScript'.
 shelleyMaAuxData :: ByteString

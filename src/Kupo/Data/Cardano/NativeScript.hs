@@ -11,6 +11,7 @@ module Kupo.Data.Cardano.NativeScript
     , pattern Ledger.Dijkstra.RequireGuard
     , KeyHash(..)
     , upgradeNativeScript
+    , upgradeMultiSig
     ) where
 
 import Kupo.Prelude
@@ -49,5 +50,24 @@ upgradeNativeScript (Ledger.Allegra.MkTimelock (Memo raw bytes)) =
             rewrap $ Ledger.Dijkstra.DijkstraTimeStart slot
         Ledger.Allegra.TimelockTimeExpire slot ->
             rewrap $ Ledger.Dijkstra.DijkstraTimeExpire slot
+  where
+    rewrap = Ledger.Dijkstra.MkDijkstraNativeScript . (`Memo` bytes)
+
+-- | Upgrade a Shelley script and keep its on-chain bytes, which later eras decode as the same
+-- native script, with the same hash. The ledger's 'Ledger.Allegra.upgradeMultiSig' re-encodes.
+upgradeMultiSig
+    :: Ledger.Shelley.MultiSig ShelleyEra
+    -- ^ A Shelley script with the bytes it was decoded from.
+    -> NativeScript
+upgradeMultiSig (Ledger.Shelley.MkMultiSig (Memo raw bytes)) =
+    case raw of
+        Ledger.Shelley.MultiSigSignature keyHash ->
+            rewrap $ Ledger.Dijkstra.DijkstraRequireSignature keyHash
+        Ledger.Shelley.MultiSigAllOf scripts ->
+            rewrap . Ledger.Dijkstra.DijkstraRequireAllOf $ upgradeMultiSig <$> scripts
+        Ledger.Shelley.MultiSigAnyOf scripts ->
+            rewrap . Ledger.Dijkstra.DijkstraRequireAnyOf $ upgradeMultiSig <$> scripts
+        Ledger.Shelley.MultiSigMOf n scripts ->
+            rewrap . Ledger.Dijkstra.DijkstraRequireMOf n $ upgradeMultiSig <$> scripts
   where
     rewrap = Ledger.Dijkstra.MkDijkstraNativeScript . (`Memo` bytes)
