@@ -325,11 +325,13 @@ newProducer tr chainProducer callback = do
             logWith tr ConfigurationOgmios { ogmiosHost, ogmiosPort }
             whenJust networkParameters $ logWith tr . ConfigurationNetwork
             mailbox <- atomically (newMailbox mailboxCapacity)
-            callback forcedRollbackCallback mailbox $ \_tracerChainSync checkpoints statusToggle -> do
+            -- Outside the callback, which runs again on every reconnection.
+            hasWarnedRef <- newIORef False
+            callback forcedRollbackCallback mailbox $ \tracerChainSync checkpoints statusToggle -> do
                 let runOgmios pts beforeMainLoop onIntersectionNotFound continuation = do
                         res <- race
                             (Ogmios.connect statusToggle ogmiosHost ogmiosPort $
-                                Ogmios.runChainSyncClient mailbox beforeMainLoop pts
+                                Ogmios.runChainSyncClient tracerChainSync hasWarnedRef mailbox beforeMainLoop pts
                             )
                             (atomically (takeTMVar forcedRollbackVar))
                         case res of

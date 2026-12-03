@@ -49,7 +49,7 @@ kupo - Fast, lightweight & configurable chain-index for Cardano.
 **--ogmios-host**
 :   Ogmios' host address.
 
-    (**NOTE**: Unused when connecting to a Cardano node or Hydra)
+    (**NOTE**: Unused when connecting to a Cardano node or Hydra. Run Ogmios v6.0.0 or later with `--include-transaction-cbor` or `--include-cbor` so that Kupo keeps the on-chain bytes of metadata and native scripts)
 
 **--ogmios-port**
 :   Ogmios' port.

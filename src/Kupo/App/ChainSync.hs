@@ -35,6 +35,9 @@ data TraceChainSync where
     ChainSyncUnknownException
         :: { exception :: Text }
         -> TraceChainSync
+    ChainSyncRebuiltFromJson
+        :: { slot :: SlotNo, rebuiltHint :: Text }
+        -> TraceChainSync
     deriving stock (Generic, Show)
 
 instance ToJSON TraceChainSync where
@@ -47,3 +50,5 @@ instance HasSeverityAnnotation TraceChainSync where
             Error
         ChainSyncUnknownException{} ->
             Error
+        ChainSyncRebuiltFromJson{} ->
+            Warning

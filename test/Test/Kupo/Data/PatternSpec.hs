@@ -153,7 +153,7 @@ spec = parallel $ do
                             , appliedSubTransactions = []
                             , unappliedSubTransactions = []
                             }
-                    let blk = PartialBlock { blockPoint = pt, blockBody = [tx], hasTransactionStubs = False }
+                    let blk = PartialBlock { blockPoint = pt, blockBody = [tx], hasTransactionStubs = False, hasRebuiltBytes = False }
                     let codecs = Codecs
                             { toResult = identity
                             , toBinaryData = \_ _ -> ()

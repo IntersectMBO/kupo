@@ -51,6 +51,10 @@ Kupo      | Cardano-node                | Ogmios             | Hydra
 `v2.6.*`  | `8.1.*`                     | `v6.*.*`           | N/A
 `v2.5.*`  | `1.35.*`, `8.1.*`           | `v5.*.*`           | N/A
 
+When Kupo follows Ogmios, run Ogmios with `--include-transaction-cbor` (or `--include-cbor`), available since Ogmios v6.0.0.
+Kupo then reads each transaction from its CBOR, and stores metadata and native scripts with their on-chain bytes.
+Without it, Kupo rebuilds them from Ogmios' JSON, so their bytes can differ from the chain, and Kupo logs a warning.
+
 # System Requirements
 
 | Category         | Value            |

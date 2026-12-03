@@ -123,6 +123,7 @@ mkHydraBlock number txs = do
             { blockPoint = BlockPoint slotNo headerHash
             , blockBody  = toList txs
             , hasTransactionStubs = False
+            , hasRebuiltBytes = False
             }
         )
 

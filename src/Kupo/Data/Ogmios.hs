@@ -27,8 +27,14 @@ import Cardano.Crypto.Hash.Class
     ( hashFromTextAsHex
     , hashToBytes
     )
+import Cardano.Ledger.Binary
+    ( DecoderError
+    )
 import Cardano.Ledger.Hashes
     ( unsafeMakeSafeHash
+    )
+import Control.Lens
+    ( (.~)
     )
 import Data.Aeson
     ( (.!=)
@@ -54,6 +60,7 @@ import Kupo.Data.Cardano
     , ScriptHash
     , SlotNo (..)
     , Tip
+    , Transaction (..)
     , TransactionId
     , Value
     , WithOrigin (..)
@@ -87,6 +94,7 @@ import Kupo.Data.Cardano
 import Kupo.Data.PartialBlock
     ( PartialBlock (..)
     , PartialTransaction (..)
+    , fromTransaction
     )
 import Kupo.Data.Pattern
     ( Pattern (..)
@@ -100,7 +108,7 @@ import Ouroboros.Consensus.HardFork.Combinator
     )
 
 import qualified Cardano.Ledger.Credential as Ledger
-import qualified Cardano.Ledger.Hashes as Ledger
+import qualified Cardano.Ledger.Dijkstra.Core as Ledger
 import qualified Cardano.Ledger.Shelley.TxAuxData as Ledger
 import qualified Data.Aeson.Encoding as Json
 import qualified Data.Aeson.Key as Key
@@ -208,20 +216,129 @@ decodeBlock = Json.withObject "Block" $ \o -> do
     txs <- o .:? "transactions" .!= []
     -- Older Ogmios versions send each Dijkstra transaction with only its id and 'spends'.
     let hasTransactionStubs = era == Just ("dijkstra" :: Text) && any (not . KeyMap.member "inputs") txs
-    blockBody <- if hasTransactionStubs then pure [] else traverse (decodePartialTransaction . Json.Object) txs
-    pure PartialBlock { blockPoint = BlockPoint (SlotNo slot) id, blockBody, hasTransactionStubs }
+    decoded <- if hasTransactionStubs then pure [] else traverse (decodePartialTransaction era . Json.Object) txs
+    pure PartialBlock
+        { blockPoint = BlockPoint (SlotNo slot) id
+        , blockBody = fst <$> decoded
+        , hasTransactionStubs
+        , hasRebuiltBytes = any snd decoded
+        }
 
+-- | A transaction, and whether Kupo rebuilt bytes of it from JSON. From its CBOR, Kupo reads
+-- it as from a node, but takes its validity from 'spends', which Dijkstra CBOR lacks.
 decodePartialTransaction
-    :: Json.Value
-    -> Json.Parser PartialTransaction
-decodePartialTransaction = Json.withObject "PartialTransaction" $ \o -> do
+    :: Maybe Text
+    -> Json.Value
+    -> Json.Parser (PartialTransaction, Bool)
+decodePartialTransaction era = Json.withObject "PartialTransaction" $ \o -> do
     inputSource <- o .: "spends"
+    isPhase2Valid <- decodeIsPhase2Valid inputSource
+    decodeTransactionCbor era isPhase2Valid o >>= \case
+        DecodedTransaction tx -> do
+            let !ptx = fromTransaction tx
+            pure (ptx, False)
+        NoTransactionCbor ->
+            decodeJsonTransaction inputSource o
+        UndecodableTransactionCbor ->
+            (, True) . fst <$> decodeJsonTransaction inputSource o
+
+decodeIsPhase2Valid
+    :: Json.Key
+    -> Json.Parser Ledger.IsPhase2Valid
+decodeIsPhase2Valid inputSource =
+    case Key.toText inputSource of
+        "inputs" -> pure Ledger.Phase2Valid
+        "collaterals" -> pure Ledger.Phase2Invalid
+        (_ :: Text) -> fail "unrecognized input source"
+
+-- | A transaction decoded from its JSON, and whether that rebuilt bytes of its metadata or
+-- native scripts.
+decodeJsonTransaction
+    :: Json.Key
+    -> Json.Object
+    -> Json.Parser (PartialTransaction, Bool)
+decodeJsonTransaction inputSource o = do
     tx <- decodeTransaction inputSource o
     -- 'outputs' holds only the collateral return of a phase-2 invalid transaction.
     regularOutputs <- if inputSource == "collaterals"
         then o .:? "outputs" .!= [] >>= traverse decodeOutput
         else pure $ snd <$> outputs tx
-    pure $ withOutputScripts regularOutputs tx
+    hasRebuiltBytes <- decodeHasRebuiltBytes o
+    pure (withOutputScripts regularOutputs tx, hasRebuiltBytes)
+
+-- | What the transaction-level CBOR of an Ogmios transaction gives.
+data TransactionCbor
+    = NoTransactionCbor
+    -- ^ No CBOR, or no decoder for the era.
+    | UndecodableTransactionCbor
+    -- ^ A CBOR that is not base16, or that Kupo's ledger decoder rejects, likely because
+    --   Ogmios uses another ledger version.
+    | DecodedTransaction !Transaction
+
+decodeTransactionCbor
+    :: Maybe Text
+    -> Ledger.IsPhase2Valid
+    -> Json.Object
+    -> Json.Parser TransactionCbor
+decodeTransactionCbor era isPhase2Valid o = do
+    cbor <- o .:? "cbor"
+    pure $ case (transactionDecoder =<< era, cbor :: Maybe Json.Value) of
+        (Just decoder, Just value) ->
+            maybe UndecodableTransactionCbor DecodedTransaction $ do
+                hex <- Json.parseMaybe Json.parseJSON value
+                rightToMaybe $ decodeBase16 (encodeUtf8 @Text hex) >>= first show . decoder isPhase2Valid . toLazy
+        _ ->
+            NoTransactionCbor
+
+-- | The ledger decoder of a transaction of the given era, which sets the given validity from
+-- Alonzo on. Byron and unknown eras have none.
+transactionDecoder
+    :: Text
+    -> Maybe (Ledger.IsPhase2Valid -> LByteString -> Either DecoderError Transaction)
+transactionDecoder = \case
+    "shelley" ->
+        Just . const $ fmap TransactionShelley . decodeCborAnn @ShelleyEra "Tx" decCBOR
+    "allegra" ->
+        Just . const $ fmap TransactionAllegra . decodeCborAnn @AllegraEra "Tx" decCBOR
+    "mary" ->
+        Just . const $ fmap TransactionMary . decodeCborAnn @MaryEra "Tx" decCBOR
+    "alonzo" ->
+        Just $ \isPhase2Valid ->
+            fmap (withValidity TransactionAlonzo isPhase2Valid) . decodeCborAnn @AlonzoEra "Tx" decCBOR
+    "babbage" ->
+        Just $ \isPhase2Valid ->
+            fmap (withValidity TransactionBabbage isPhase2Valid) . decodeCborAnn @BabbageEra "Tx" decCBOR
+    "conway" ->
+        Just $ \isPhase2Valid ->
+            fmap (withValidity TransactionConway isPhase2Valid) . decodeCborAnn @ConwayEra "Tx" decCBOR
+    "dijkstra" ->
+        Just $ \isPhase2Valid ->
+            fmap (withValidity TransactionDijkstra isPhase2Valid) . decodeCborAnn @DijkstraEra "Tx" decCBOR
+    (_ :: Text) ->
+        Nothing
+  where
+    withValidity wrap isPhase2Valid =
+        wrap . (Ledger.isPhase2ValidTxL .~ isPhase2Valid)
+
+-- | Whether decoding a transaction from its JSON rebuilds bytes: those of its metadata always,
+-- and those of native scripts that come without their CBOR.
+decodeHasRebuiltBytes
+    :: Json.Object
+    -> Json.Parser Bool
+decodeHasRebuiltBytes o = do
+    metadata <- o .:? "metadata"
+    witnessed <- o .:? "scripts" .!= mempty
+    outs <- o .:? "outputs" .!= []
+    collateralReturn <- o .:? "collateralReturn"
+    referenced <- catMaybes <$> traverse (.:? "script") (outs <> maybeToList collateralReturn)
+    subTransactions <- o .:? "subTransactions" .!= [] >>= traverse decodeHasRebuiltBytes
+    pure $ isJust (metadata :: Maybe Json.Value)
+        || any isNativeScriptWithoutCbor (KeyMap.elems witnessed <> referenced)
+        || or subTransactions
+  where
+    isNativeScriptWithoutCbor :: Json.Object -> Bool
+    isNativeScriptWithoutCbor script =
+        KeyMap.lookup "language" script == Just "native" && not (KeyMap.member "cbor" script)
 
 decodeTransaction
     :: Json.Key
@@ -252,11 +369,9 @@ decodeTransaction inputSource o = do
             outs <- o .:? "outputs" .!= ([] :: [Json.Value])
             colReturn <- o .:? "collateralReturn" >>= traverse decodeOutput
             pure (withReferences (fromIntegral $ length outs) id (maybeToList colReturn), [], subTransactions)
-        "inputs" -> do
+        (_ :: Text) -> do
             outs <- o .:? "outputs" .!= [] >>= traverse decodeOutput
             pure (withReferences 0 id outs, subTransactions, [])
-        (_ :: Text) -> do
-            fail "unrecognized input source"
 
     pure PartialTransaction
         { id
