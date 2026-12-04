@@ -167,7 +167,7 @@ tests:
     - wai-extra
     - websockets
     - yaml
-    build-tool-depends:
+    build-tools:
     - hspec-discover
   accept:
     main: Spec.hs
@@ -188,7 +188,7 @@ tests:
     - temporary
     - text
     - typed-process
-    build-tool-depends:
+    build-tools:
     - hspec-discover
     - kupo
 
