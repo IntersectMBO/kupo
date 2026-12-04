@@ -41,6 +41,13 @@ jobs:
     - name: Run tests without a live Cardano node
       run: nix build --no-link --print-build-logs .#checks.x86_64-linux.kupo-unit
 
+    # Fetch the locked cardano-node tools first, so an uncached revision fails fast instead of compiling cardano-node.
+    - name: Run tests against a cardano-testnet devnet
+      timeout-minutes: 30
+      run: |
+        nix build --no-link --max-jobs 0 --inputs-from . cardano-node#cardano-testnet cardano-node#cardano-cli
+        nix build --no-link --print-build-logs .#checks.x86_64-linux.kupo-devnet
+
   # TODO: switch back to this once Hydra reports check-runs to GitHub
   # wait-for-hydra:
   #   runs-on: ubuntu-latest
