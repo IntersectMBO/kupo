@@ -12,8 +12,21 @@ module Test.Kupo.Devnet.CardanoCli
     , ProtocolParameters (..)
     , ProtocolVersion (..)
     , queryProtocolParameters
+    , queryUtxo
+      -- * Transactions
+    , TxIn (..)
+    , txInArgs
+    , renderTxIn
+    , transactionId
+    , subTransactionId
+    , minimumFee
+    , readCborHex
+    , writeTextEnvelope
       -- * Commands
     , cardanoCli
+    , runCardanoCli
+    , cardanoCliText
+    , testnetMagic
     , CardanoCliException (..)
     ) where
 
@@ -25,10 +38,15 @@ import Control.Exception.Safe
     )
 import Control.Monad
     ( unless
+    , void
     )
 import Data.Aeson
     ( FromJSON (..)
     , (.:)
+    , (.=)
+    )
+import Data.Map.Strict
+    ( Map
     )
 import Data.Text
     ( Text
@@ -53,6 +71,7 @@ import System.Timeout
 
 import qualified Data.Aeson as Json
 import qualified Data.ByteString.Lazy as BL
+import qualified Data.Text as T
 import qualified Data.Text.Encoding as T
 
 -- | A devnet node that @cardano-cli@ connects to.
@@ -110,6 +129,129 @@ queryProtocolParameters
     -> IO ProtocolParameters
 queryProtocolParameters node = queryJson node ["query", "protocol-parameters"]
 
+-- | Ask the node for the unspent outputs that match the filters, with their lovelace.
+-- The keys are output references, as 'renderTxIn' writes them.
+queryUtxo
+    :: Node
+    -- ^ The node to query.
+    -> [String]
+    -- ^ Filters such as @--address@ or @--tx-in@.
+    -> IO (Map Text Integer)
+queryUtxo node filters =
+    fmap utxoLovelace <$> queryJson node ("query" : "utxo" : filters)
+
+newtype UtxoOutput = UtxoOutput
+    { utxoLovelace :: Integer
+    }
+
+instance FromJSON UtxoOutput where
+    parseJSON = Json.withObject "UtxoOutput" $ \o -> UtxoOutput
+        <$> (o .: "value" >>= (.: "lovelace"))
+
+-- | A reference to a transaction output.
+data TxIn = TxIn
+    { txInId :: Text
+    , txInIndex :: Word
+    } deriving (Eq, Ord, Show)
+
+-- | The @--tx-in@ options that name the given outputs.
+txInArgs
+    :: [TxIn]
+    -- ^ The outputs to name.
+    -> [String]
+txInArgs outputs = concat [["--tx-in", renderTxIn output] | output <- outputs]
+
+-- | The output reference as @cardano-cli@ takes it: @<transaction id>#<output index>@.
+renderTxIn :: TxIn -> String
+renderTxIn TxIn{txInId, txInIndex} = T.unpack txInId <> "#" <> show txInIndex
+
+-- | The id of a transaction.
+transactionId
+    :: Node
+    -- ^ The node of the network.
+    -> FilePath
+    -- ^ The transaction body or the signed transaction.
+    -> IO Text
+transactionId node file =
+    txHash <$> cardanoCliJson node ["dijkstra", "transaction", "txid", "--tx-file", file]
+
+-- | The id of a sub-transaction.
+subTransactionId
+    :: Node
+    -- ^ The node of the network.
+    -> FilePath
+    -- ^ The unsigned sub-transaction: the command rejects a signed one.
+    -> IO Text
+subTransactionId node file =
+    txHash <$> cardanoCliJson node ["dijkstra", "sub-transaction", "txid", "--sub-tx-file", file]
+
+newtype TxHash = TxHash
+    { txHash :: Text
+    }
+
+instance FromJSON TxHash where
+    parseJSON = Json.withObject "TxHash" $ \o -> TxHash
+        <$> o .: "txhash"
+
+-- | The minimum fee of a transaction that one key signs.
+minimumFee
+    :: Node
+    -- ^ The node of the network.
+    -> FilePath
+    -- ^ The transaction body.
+    -> FilePath
+    -- ^ The protocol parameters, as @query protocol-parameters@ writes them.
+    -> IO Integer
+minimumFee node file protocolParameters = do
+    let args =
+            [ "dijkstra", "transaction", "calculate-min-fee"
+            , "--tx-body-file", file
+            , "--protocol-params-file", protocolParameters
+            , "--witness-count", "1"
+            , "--output-json"
+            ]
+    estimatedFee <$> cardanoCliJson node (args <> testnetMagic node)
+
+newtype FeeEstimate = FeeEstimate
+    { estimatedFee :: Integer
+    }
+
+instance FromJSON FeeEstimate where
+    parseJSON = Json.withObject "FeeEstimate" $ \o -> FeeEstimate
+        <$> o .: "fee"
+
+-- | The CBOR, in hex, of a text envelope such as a transaction or a script file.
+readCborHex
+    :: FilePath
+    -- ^ The text envelope.
+    -> IO Text
+readCborHex file =
+    Json.eitherDecodeFileStrict file >>= either (throwIO . EnvelopeDecodeError file) (pure . cborHex)
+
+newtype TextEnvelope = TextEnvelope
+    { cborHex :: Text
+    }
+
+instance FromJSON TextEnvelope where
+    parseJSON = Json.withObject "TextEnvelope" $ \o -> TextEnvelope
+        <$> o .: "cborHex"
+
+-- | Write a text envelope that @cardano-cli@ reads, such as a script file.
+writeTextEnvelope
+    :: FilePath
+    -- ^ The file to write.
+    -> Text
+    -- ^ The type of the envelope, such as @SimpleScript@.
+    -> Text
+    -- ^ The CBOR of the content, in hex.
+    -> IO ()
+writeTextEnvelope file envelopeType cbor =
+    Json.encodeFile file $ Json.object
+        [ "type" .= envelopeType
+        , "description" .= ("" :: Text)
+        , "cborHex" .= cbor
+        ]
+
 -- | Run a Dijkstra-era query and decode its JSON output.
 queryJson
     :: FromJSON a
@@ -141,6 +283,25 @@ cardanoCli Node{nodeSocket} args = do
     socketVariable = "CARDANO_NODE_SOCKET_PATH"
     timeoutSeconds = 60
 
+-- | Run @cardano-cli@ for its effect only.
+runCardanoCli
+    :: Node
+    -- ^ The node whose socket the command uses.
+    -> [String]
+    -- ^ Arguments to @cardano-cli@.
+    -> IO ()
+runCardanoCli node = void . cardanoCli node
+
+-- | Run a @cardano-cli@ command that prints one value, such as a hash or an address.
+cardanoCliText
+    :: Node
+    -- ^ The node whose socket the command uses.
+    -> [String]
+    -- ^ Arguments to @cardano-cli@.
+    -> IO Text
+cardanoCliText node args =
+    T.strip . T.decodeUtf8Lenient . BL.toStrict <$> cardanoCli node args
+
 -- | Run a @cardano-cli@ command that prints JSON, and decode its output.
 cardanoCliJson :: FromJSON a => Node -> [String] -> IO a
 cardanoCliJson node args = do
@@ -158,6 +319,8 @@ data CardanoCliException
     -- ^ The arguments of a command that did not finish in time, and the timeout in seconds.
     | CardanoCliFailed [String] ExitCode Text
     -- ^ The arguments of a command that exited with a failure, its exit code and its standard error.
+    | EnvelopeDecodeError FilePath String
+    -- ^ A text envelope that does not decode, and the JSON decoding error.
     deriving (Show)
 
 instance Exception CardanoCliException

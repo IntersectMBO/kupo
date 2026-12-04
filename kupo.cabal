@@ -405,8 +405,11 @@ test-suite devnet
   main-is: Spec.hs
   other-modules:
       Test.Kupo.Devnet.CardanoCli
+      Test.Kupo.Devnet.Cbor
       Test.Kupo.Devnet.Environment
       Test.Kupo.Devnet.KupoApi
+      Test.Kupo.Devnet.Scenario
+      Test.Kupo.Devnet.Transaction
       Test.Kupo.DevnetSpec
       Paths_kupo
   autogen-modules:
@@ -457,7 +460,11 @@ test-suite devnet
   build-depends:
       aeson
     , base
+    , base16
     , bytestring
+    , cardano-crypto-class
+    , cborg
+    , containers
     , directory
     , filepath
     , hspec

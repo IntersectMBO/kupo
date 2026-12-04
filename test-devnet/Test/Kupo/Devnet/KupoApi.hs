@@ -14,6 +14,19 @@ module Test.Kupo.Devnet.KupoApi
       -- * Checkpoints
     , Checkpoint (..)
     , getCheckpointAtSlot
+      -- * Matches
+    , Match (..)
+    , SpentAt (..)
+    , Spender (..)
+    , getMatches
+    , getSpentMatches
+      -- * Datums, scripts and metadata
+    , Datum (..)
+    , getDatum
+    , Script (..)
+    , getScript
+    , Metadata (..)
+    , getMetadata
       -- * Errors
     , KupoApiException (..)
     ) where
@@ -48,6 +61,7 @@ import Network.HTTP.Types.Header
 
 import qualified Data.Aeson as Json
 import qualified Data.ByteString.Lazy as BL
+import qualified Data.Text as T
 
 -- | A running Kupo, listening on the loopback interface.
 data KupoServer = KupoServer
@@ -106,6 +120,156 @@ getCheckpointAtSlot
     -> IO (Maybe Checkpoint)
 getCheckpointAtSlot server slot =
     getJson server $ "/checkpoints/" <> show slot <> "?strict"
+
+-- | An output that Kupo has indexed.
+data Match = Match
+    { matchTransactionId :: Text
+    , matchOutputIndex :: Word
+    , matchSubTransactionIndex :: Maybe Word
+    -- ^ The position of the sub-transaction in its top-level transaction, for a sub-transaction output.
+    , matchTopLevelTransactionId :: Maybe Text
+    -- ^ The top-level transaction that embeds the sub-transaction, for a sub-transaction output.
+    , matchAddress :: Text
+    , matchDatumHash :: Maybe Text
+    , matchDatumType :: Maybe Text
+    , matchScriptHash :: Maybe Text
+    , matchCreatedAt :: Word64
+    -- ^ The slot of the block that holds the output.
+    , matchSpentAt :: Maybe SpentAt
+    } deriving (Eq, Show)
+
+instance FromJSON Match where
+    parseJSON = Json.withObject "Match" $ \o -> Match
+        <$> o .: "transaction_id"
+        <*> o .: "output_index"
+        <*> o .:? "sub_transaction_index"
+        <*> o .:? "top_level_transaction_id"
+        <*> o .: "address"
+        <*> o .:? "datum_hash"
+        <*> o .:? "datum_type"
+        <*> o .:? "script_hash"
+        <*> (o .: "created_at" >>= (.: "slot_no"))
+        <*> o .:? "spent_at"
+
+-- | Where Kupo saw an output spent.
+data SpentAt = SpentAt
+    { spentBy :: Spender
+    , spentRedeemer :: Maybe Text
+    -- ^ The redeemer in CBOR, in hex, for an output that a script locks.
+    } deriving (Eq, Show)
+
+instance FromJSON SpentAt where
+    parseJSON = Json.withObject "SpentAt" $ \o -> SpentAt
+        <$> parseJSON (Json.Object o)
+        <*> o .:? "redeemer"
+
+-- | The transaction that spends an output, and the position of the output among its inputs.
+data Spender = Spender
+    { spenderTransactionId :: Text
+    , spenderTopLevelTransactionId :: Maybe Text
+    -- ^ The top-level transaction that embeds the spender, when the spender is a sub-transaction.
+    , spenderInputIndex :: Word
+    } deriving (Eq, Show)
+
+instance FromJSON Spender where
+    parseJSON = Json.withObject "Spender" $ \o -> Spender
+        <$> o .: "transaction_id"
+        <*> o .:? "top_level_transaction_id"
+        <*> o .: "input_index"
+
+-- | Ask Kupo for the outputs that match a pattern, spent or not.
+getMatches
+    :: KupoServer
+    -- ^ The Kupo to ask.
+    -> Text
+    -- ^ A pattern such as @*\@<transaction id>@ or @<output index>\@<transaction id>@.
+    -> IO [Match]
+getMatches server matchPattern =
+    getJson server $ "/matches/" <> T.unpack matchPattern
+
+-- | Ask Kupo for the spent outputs that match a pattern.
+getSpentMatches
+    :: KupoServer
+    -- ^ The Kupo to ask.
+    -> Text
+    -- ^ A pattern such as @*\@<transaction id>@ or @<output index>\@<transaction id>@.
+    -> IO [Match]
+getSpentMatches server matchPattern =
+    getJson server $ "/matches/" <> T.unpack matchPattern <> "?spent"
+
+-- | A datum that Kupo serves.
+newtype Datum = Datum
+    { datumBytes :: Text
+    -- ^ The datum in CBOR, in hex.
+    } deriving (Eq, Show)
+
+instance FromJSON Datum where
+    parseJSON = Json.withObject "Datum" $ \o -> Datum
+        <$> o .: "datum"
+
+-- | Ask Kupo for a datum by its hash.
+getDatum
+    :: KupoServer
+    -- ^ The Kupo to ask.
+    -> Text
+    -- ^ The datum hash.
+    -> IO (Maybe Datum)
+getDatum server hash =
+    getJson server $ "/datums/" <> T.unpack hash
+
+-- | A script that Kupo serves.
+data Script = Script
+    { scriptBytes :: Text
+    -- ^ The script in hex, as in the @cborHex@ of its text envelope.
+    , scriptLanguage :: Text
+    } deriving (Eq, Show)
+
+instance FromJSON Script where
+    parseJSON = Json.withObject "Script" $ \o -> Script
+        <$> o .: "script"
+        <*> o .: "language"
+
+-- | Ask Kupo for a script by its hash.
+getScript
+    :: KupoServer
+    -- ^ The Kupo to ask.
+    -> Text
+    -- ^ The script hash.
+    -> IO (Maybe Script)
+getScript server hash =
+    getJson server $ "/scripts/" <> T.unpack hash
+
+-- | The metadata of a transaction, as Kupo serves it.
+data Metadata = Metadata
+    { metadataTransactionId :: Text
+    , metadataTopLevelTransactionId :: Maybe Text
+    -- ^ The top-level transaction that embeds the transaction, when it is a sub-transaction.
+    , metadataHash :: Text
+    , metadataRaw :: Text
+    -- ^ The auxiliary data in CBOR, in hex.
+    , metadataSchema :: Json.Value
+    -- ^ The metadata in the detailed JSON schema of @cardano-cli@.
+    } deriving (Eq, Show)
+
+instance FromJSON Metadata where
+    parseJSON = Json.withObject "Metadata" $ \o -> Metadata
+        <$> o .: "transaction_id"
+        <*> o .:? "top_level_transaction_id"
+        <*> o .: "hash"
+        <*> o .: "raw"
+        <*> o .: "schema"
+
+-- | Ask Kupo for the metadata of one transaction in a block.
+getMetadata
+    :: KupoServer
+    -- ^ The Kupo to ask.
+    -> Word64
+    -- ^ The slot of the block.
+    -> Text
+    -- ^ The transaction id.
+    -> IO [Metadata]
+getMetadata server slot transactionId =
+    getJson server $ "/metadata/" <> show slot <> "?transaction_id=" <> T.unpack transactionId
 
 -- | Send a GET request and decode the JSON response body, whatever its status.
 getJson

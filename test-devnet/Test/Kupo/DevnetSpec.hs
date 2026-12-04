@@ -12,24 +12,53 @@ import Prelude
 import Control.Exception.Safe
     ( onException
     )
+import Control.Monad
+    ( forM_
+    )
 import Data.IORef
     ( writeIORef
+    )
+import Data.List
+    ( sortOn
+    )
+import Data.List.NonEmpty
+    ( NonEmpty
+    , nonEmpty
+    )
+import Data.Maybe
+    ( listToMaybe
+    , mapMaybe
+    )
+import Data.Text
+    ( Text
+    )
+import Data.Word
+    ( Word64
+    )
+import GHC.IsList
+    ( toList
     )
 import Test.Hspec
     ( ActionWith
     , Spec
     , aroundAll
     , aroundWith
+    , beforeAllWith
     , describe
     , it
     , shouldBe
+    , shouldReturn
     )
 import Test.Kupo.Devnet.CardanoCli
     ( ProtocolParameters (..)
     , ProtocolVersion (..)
     , Tip (..)
+    , TxIn (..)
     , queryProtocolParameters
     , queryTip
+    )
+import Test.Kupo.Devnet.Cbor
+    ( blake2b256
     )
 import Test.Kupo.Devnet.Environment
     ( Devnet (..)
@@ -39,15 +68,36 @@ import Test.Kupo.Devnet.Environment
 import Test.Kupo.Devnet.KupoApi
     ( Checkpoint (..)
     , ConnectionStatus (..)
+    , Datum (..)
     , Health (..)
+    , KupoServer
+    , Match (..)
+    , Metadata (..)
+    , Script (..)
+    , SpentAt (..)
     , getCheckpointAtSlot
+    , getDatum
     , getHealth
+    , getMatches
+    , getMetadata
+    , getScript
+    , getSpentMatches
+    )
+import Test.Kupo.Devnet.Scenario
+    ( ExpectedMetadata (..)
+    , Scenario (..)
+    , expectedSpends
+    , requireLoopScript
+    , runScenario
     )
 
+import qualified Data.Aeson as Json
+import qualified Data.List.NonEmpty as NE
 import qualified Data.Text as T
 
+-- The scenario's input is checked first, since the devnet takes minutes to start.
 spec :: Spec
-spec = aroundAll withDevnet . aroundWith recordFailure $ do
+spec = aroundAll ((requireLoopScript >>) . withDevnet) . aroundWith recordFailure $ do
     describe "cardano-testnet" $ do
         it "runs the Dijkstra era" $ \Devnet{node} -> do
             Tip{tipEra} <- queryTip node
@@ -69,7 +119,119 @@ spec = aroundAll withDevnet . aroundWith recordFailure $ do
                 maybe notYet Right <$> getCheckpointAtSlot kupo tipSlot
             checkpoint `shouldBe` Checkpoint{checkpointSlot = tipSlot, checkpointHash = tipHash}
 
+    beforeAllWith (\devnet -> (devnet,) <$> runScenario devnet) . describe "Kupo, after the scenario transactions" $ do
+        it "tags sub-transaction outputs with their sub-transaction, its index and the top-level transaction" $
+            \(Devnet{kupo}, Scenario{topLevel, subTransaction, pairTopLevel, pairSubTransactions}) -> do
+                let expectOutputs transactionId count subTransactionIndex topLevelTransactionId = do
+                        outputs <- waitForOutputs kupo transactionId
+                        origin <$> toList outputs
+                            `shouldBe` [ (transactionId, index, subTransactionIndex, topLevelTransactionId)
+                                       | index <- [0 .. count - 1]
+                                       ]
+                expectOutputs subTransaction 4 (Just 0) (Just topLevel)
+                expectOutputs topLevel 1 Nothing Nothing
+                forM_ (zip [0 ..] pairSubTransactions) $ \(position, (subId, _)) ->
+                    expectOutputs subId 2 (Just position) (Just pairTopLevel)
+                expectOutputs pairTopLevel 1 Nothing Nothing
+
+        it "records the transaction, the top-level transaction and the input index of each spend" $
+            \(Devnet{kupo}, scenario@Scenario{lock, redeemerHash}) -> do
+                forM_ (expectedSpends scenario) $ \(output, spender) -> do
+                    SpentAt{spentBy} <- waitForSpend kupo output
+                    (output, spentBy) `shouldBe` (output, spender)
+                SpentAt{spentRedeemer} <- waitForSpend kupo $ TxIn lock 0
+                redeemerHashes <- traverse blake2b256 spentRedeemer
+                redeemerHashes `shouldBe` Just redeemerHash
+
+        -- Bytes that hash to what cardano-cli computes are the bytes that cardano-cli encoded.
+        it "serves inline and embedded datums, whose bytes hash to what cardano-cli computes" $
+            \(Devnet{kupo}, Scenario{subTransaction, lock, inlineDatumHash, embeddedDatumHash, lockDatumHash}) -> do
+                subOutputs <- waitForOutputs kupo subTransaction
+                datumOf <$> toList subOutputs
+                    `shouldBe` [ (Just inlineDatumHash, Just "inline")
+                               , (Just embeddedDatumHash, Just "hash")
+                               , (Nothing, Nothing)
+                               , (Nothing, Nothing)
+                               ]
+                lockOutputs <- waitForOutputs kupo lock
+                datumOf (NE.head lockOutputs) `shouldBe` (Just lockDatumHash, Just "inline")
+                forM_ [inlineDatumHash, embeddedDatumHash, lockDatumHash] $ \hash -> do
+                    datum <- getDatum kupo hash
+                    datumHashes <- traverse (blake2b256 . datumBytes) datum
+                    datumHashes `shouldBe` Just hash
+
+        it "serves the guard native script and the Plutus V4 script with the bytes of their envelopes" $
+            \(Devnet{kupo}, Scenario{subTransaction, lock, guardScriptHash, guardScriptCbor, loopScriptHash, loopScriptCbor, loopScriptAddress}) -> do
+                subOutputs <- waitForOutputs kupo subTransaction
+                matchScriptHash <$> toList subOutputs `shouldBe` [Nothing, Nothing, Just guardScriptHash, Nothing]
+                lockOutputs <- waitForOutputs kupo lock
+                matchScriptHash <$> toList lockOutputs `shouldBe` [Nothing, Just loopScriptHash, Nothing]
+                matchAddress (NE.head lockOutputs) `shouldBe` loopScriptAddress
+                getScript kupo guardScriptHash
+                    `shouldReturn` Just Script{scriptBytes = guardScriptCbor, scriptLanguage = "native"}
+                getScript kupo loopScriptHash
+                    `shouldReturn` Just Script{scriptBytes = loopScriptCbor, scriptLanguage = "plutus:v4"}
+
+        it "serves the metadata of both transaction levels, with the auxiliary data hash of the transaction body" $
+            \(Devnet{kupo}, Scenario{topLevel, subTransaction, topLevelMetadata, subTransactionMetadata}) -> do
+                let expectations =
+                        [ (topLevel, Nothing, topLevelMetadata)
+                        , (subTransaction, Just topLevel, subTransactionMetadata)
+                        ]
+                forM_ expectations $ \(transactionId, parent, ExpectedMetadata{expectedAuxiliaryDataHash, expectedSchema}) -> do
+                    slot <- matchCreatedAt . NE.head <$> waitForOutputs kupo transactionId
+                    metadata <- waitForMetadata kupo slot transactionId
+                    metadataSummary <$> metadata
+                        `shouldBe` [(transactionId, parent, expectedAuxiliaryDataHash, expectedSchema)]
+                    rawHashes <- traverse (blake2b256 . metadataRaw) metadata
+                    rawHashes `shouldBe` [expectedAuxiliaryDataHash]
+
+        it "indexes the transactions with a direct deposit and an account balance interval, and Kupo stays connected" $
+            \(Devnet{kupo}, Scenario{directDeposit, balanceInterval}) -> do
+                forM_ [directDeposit, balanceInterval] $ \transactionId -> do
+                    outputs <- waitForOutputs kupo transactionId
+                    origin <$> toList outputs `shouldBe` [(transactionId, 0, Nothing, Nothing)]
+                Health{connectionStatus} <- getHealth kupo
+                connectionStatus `shouldBe` Connected
+
 -- | Record a failed test, so that the devnet prints its logs once, when it stops.
 recordFailure :: ActionWith Devnet -> ActionWith Devnet
 recordFailure test devnet =
     test devnet `onException` writeIORef (hasFailedTest devnet) True
+
+-- | The outputs of a transaction by output index, once Kupo has indexed them.
+waitForOutputs :: KupoServer -> Text -> IO (NonEmpty Match)
+waitForOutputs server transactionId =
+    poll ("Kupo to index the outputs of " <> transactionId) 60 $
+        maybe (Left "no output yet") Right . nonEmpty . sortOn matchOutputIndex
+            <$> getMatches server ("*@" <> transactionId)
+
+-- | The metadata of a transaction, once Kupo has indexed it.
+waitForMetadata :: KupoServer -> Word64 -> Text -> IO [Metadata]
+waitForMetadata server slot transactionId =
+    poll ("Kupo to index the metadata of " <> transactionId) 60 $ do
+        metadata <- getMetadata server slot transactionId
+        pure $ if null metadata then Left "no metadata yet" else Right metadata
+
+-- | Where Kupo saw an output spent, once it has indexed the spend.
+waitForSpend :: KupoServer -> TxIn -> IO SpentAt
+waitForSpend server TxIn{txInId, txInIndex} =
+    poll ("Kupo to index the spend of " <> outputReference) 60 $
+        maybe (Left "the output is not spent yet") Right . listToMaybe . mapMaybe matchSpentAt
+            <$> getSpentMatches server outputReference
+  where
+    outputReference = T.show txInIndex <> "@" <> txInId
+
+-- | Where an output comes from: its transaction and output index, and its sub-transaction index and top-level transaction.
+origin :: Match -> (Text, Word, Maybe Word, Maybe Text)
+origin Match{matchTransactionId, matchOutputIndex, matchSubTransactionIndex, matchTopLevelTransactionId} =
+    (matchTransactionId, matchOutputIndex, matchSubTransactionIndex, matchTopLevelTransactionId)
+
+-- | The hash and type of the datum of an output.
+datumOf :: Match -> (Maybe Text, Maybe Text)
+datumOf Match{matchDatumHash, matchDatumType} = (matchDatumHash, matchDatumType)
+
+-- | The id, top-level transaction, auxiliary data hash and JSON schema of the metadata.
+metadataSummary :: Metadata -> (Text, Maybe Text, Text, Json.Value)
+metadataSummary Metadata{metadataTransactionId, metadataTopLevelTransactionId, metadataHash, metadataSchema} =
+    (metadataTransactionId, metadataTopLevelTransactionId, metadataHash, metadataSchema)

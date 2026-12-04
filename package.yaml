@@ -198,7 +198,11 @@ tests:
     dependencies:
     - aeson
     - base
+    - base16
     - bytestring
+    - cardano-crypto-class
+    - cborg
+    - containers
     - directory
     - filepath
     - hspec
