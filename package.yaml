@@ -191,6 +191,28 @@ tests:
     build-tools:
     - hspec-discover
     - kupo
+  devnet:
+    main: Spec.hs
+    source-dirs: test-devnet
+    ghc-options: *ghc-options-test
+    dependencies:
+    - aeson
+    - base
+    - bytestring
+    - directory
+    - filepath
+    - hspec
+    - http-client
+    - http-types
+    - network
+    - safe-exceptions
+    - temporary
+    - text
+    - typed-process
+    - unix
+    build-tools:
+    - hspec-discover
+    - kupo
 
 executables:
   kupo:
