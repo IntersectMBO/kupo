@@ -114,6 +114,7 @@ buildRawWithFee Handle{handleNode, handleDir} protocolParametersFile name argsWi
                 <> argsWithFee fee
                 <> ["--fee", show fee, "--out-file", file]
     buildRaw 0 draft
+    -- The margin covers the bytes that the splice adds after the fee was computed.
     fee <- (+ 1_000) <$> minimumFee handleNode draft protocolParametersFile
     buildRaw fee body
     pure body

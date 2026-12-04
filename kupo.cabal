@@ -408,6 +408,7 @@ test-suite devnet
       Test.Kupo.Devnet.Cbor
       Test.Kupo.Devnet.Environment
       Test.Kupo.Devnet.KupoApi
+      Test.Kupo.Devnet.NonCanonical
       Test.Kupo.Devnet.Scenario
       Test.Kupo.Devnet.Transaction
       Test.Kupo.DevnetSpec

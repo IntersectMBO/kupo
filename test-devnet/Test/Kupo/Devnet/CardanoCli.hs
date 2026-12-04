@@ -21,6 +21,7 @@ module Test.Kupo.Devnet.CardanoCli
     , subTransactionId
     , minimumFee
     , readCborHex
+    , editCborHex
     , writeTextEnvelope
       -- * Commands
     , cardanoCli
@@ -70,6 +71,8 @@ import System.Timeout
     )
 
 import qualified Data.Aeson as Json
+import qualified Data.Aeson.KeyMap as KeyMap
+import qualified Data.Aeson.Types as Json
 import qualified Data.ByteString.Lazy as BL
 import qualified Data.Text as T
 import qualified Data.Text.Encoding as T
@@ -227,6 +230,22 @@ readCborHex
     -> IO Text
 readCborHex file =
     Json.eitherDecodeFileStrict file >>= either (throwIO . EnvelopeDecodeError file) (pure . cborHex)
+
+-- | Copy a text envelope with its CBOR changed, keeping its type and description.
+editCborHex
+    :: (Text -> IO Text)
+    -- ^ The change, on the CBOR in hex.
+    -> FilePath
+    -- ^ The text envelope to copy.
+    -> FilePath
+    -- ^ The copy.
+    -> IO ()
+editCborHex edit source target = do
+    envelope <- Json.eitherDecodeFileStrict source >>= either (throwIO . EnvelopeDecodeError source) pure
+    TextEnvelope{cborHex} <- either (throwIO . EnvelopeDecodeError source) pure $
+        Json.parseEither parseJSON (Json.Object envelope)
+    edited <- edit cborHex
+    Json.encodeFile target $ KeyMap.insert "cborHex" (Json.String edited) envelope
 
 newtype TextEnvelope = TextEnvelope
     { cborHex :: Text

@@ -7,19 +7,32 @@ module Test.Kupo.Devnet.Cbor
     ( blake2b256
     , auxiliaryDataHash
     , guardScript
+    , NativeScript (..)
+    , nativeScript
+    , array
+    , indefiniteArray
+    , nonMinimalWord8
+    , nonMinimalWord32
+    , toCborHex
+    , writeCborFile
+    , decodeHex
+    , encodeHex
     , CborException (..)
     ) where
 
 import Prelude
 
 import Cardano.Crypto.Hash
-    ( Blake2b_256
+    ( Blake2b_224
+    , Blake2b_256
     , hashToTextAsHex
     , hashWith
     )
 import Control.Exception.Safe
     ( Exception
+    , MonadThrow
     , throwIO
+    , throwM
     )
 import Data.Base16.Types
     ( extractBase16
@@ -37,11 +50,17 @@ import Data.ByteString.Base16
 import Data.Text
     ( Text
     )
+import Data.Word
+    ( Word32
+    , Word8
+    )
 
 import qualified Codec.CBOR.Encoding as CBOR
 import qualified Codec.CBOR.Read as CBOR
 import qualified Codec.CBOR.Term as CBOR
 import qualified Codec.CBOR.Write as CBOR
+import qualified Data.ByteString as BS
+import qualified Data.ByteString.Builder as Builder
 import qualified Data.ByteString.Lazy as BL
 import qualified Data.Text.Encoding as T
 
@@ -87,10 +106,65 @@ guardScript keyHashHex = do
         allOf = CBOR.encodeListLen 2 <> CBOR.encodeWord 1 <> CBOR.encodeListLen 2 <> signature <> guard
     pure . encodeHex $ CBOR.toStrictByteString allOf
 
+-- | A native script in CBOR and its hash, both in hex.
+data NativeScript = NativeScript
+    { nativeScriptCbor :: Text
+    -- ^ The script in CBOR, in hex.
+    , nativeScriptHash :: Text
+    -- ^ The blake2b-224 hash of a 0 byte and the script, as the ledger computes it from the bytes on chain.
+    } deriving (Eq, Show)
+
+-- | A native script with the bytes of an encoding, canonical or not.
+nativeScript
+    :: CBOR.Encoding
+    -- ^ The script.
+    -> NativeScript
+nativeScript encoding = NativeScript
+    { nativeScriptCbor = encodeHex bytes
+    , nativeScriptHash = hashToTextAsHex . hashWith @Blake2b_224 id $ BS.cons 0 bytes
+    }
+  where
+    bytes = CBOR.toStrictByteString encoding
+
+-- | An array with its length up front, as canonical CBOR writes it.
+array :: [CBOR.Encoding] -> CBOR.Encoding
+array items = CBOR.encodeListLen (fromIntegral $ length items) <> mconcat items
+
+-- | An array of indefinite length, which canonical CBOR does not allow.
+indefiniteArray :: [CBOR.Encoding] -> CBOR.Encoding
+indefiniteArray items = CBOR.encodeListLenIndef <> mconcat items <> CBOR.encodeBreak
+
+-- | An unsigned integer below 24 in two bytes, where canonical CBOR writes one.
+-- Throw 'NotBelow24' for 24 or more, whose two-byte encoding is canonical.
+nonMinimalWord8 :: MonadThrow m => Word8 -> m CBOR.Encoding
+nonMinimalWord8 n
+    | n >= 24 = throwM $ NotBelow24 n
+    | otherwise = pure . CBOR.encodePreEncoded $ BS.pack [0x18, n]
+
+-- | An unsigned integer in five bytes, where canonical CBOR writes three or fewer below 65536.
+nonMinimalWord32 :: Word32 -> CBOR.Encoding
+nonMinimalWord32 n =
+    CBOR.encodePreEncoded . BL.toStrict . Builder.toLazyByteString $ Builder.word8 0x1a <> Builder.word32BE n
+
+-- | The bytes of an encoding, in hex.
+toCborHex :: CBOR.Encoding -> Text
+toCborHex = encodeHex . CBOR.toStrictByteString
+
+-- | Write the bytes of an encoding to a file, as they are.
+writeCborFile
+    :: FilePath
+    -- ^ The file to write.
+    -> CBOR.Encoding
+    -- ^ What to write.
+    -> IO ()
+writeCborFile file = BS.writeFile file . CBOR.toStrictByteString
+
+-- | Decode bytes from hex.
 decodeHex :: Text -> IO ByteString
 decodeHex hex =
     either (throwIO . HexDecodeError hex) pure . decodeBase16Untyped $ T.encodeUtf8 hex
 
+-- | Encode bytes in hex.
 encodeHex :: ByteString -> Text
 encodeHex = extractBase16 . encodeBase16
 
@@ -99,6 +173,8 @@ data CborException
     -- ^ The text that is not hex, and the decoding error.
     | CborDecodeError String
     -- ^ Why the bytes are not the expected CBOR.
+    | NotBelow24 Word8
+    -- ^ An integer that 'nonMinimalWord8' cannot write in a non-minimal way.
     deriving (Show)
 
 instance Exception CborException

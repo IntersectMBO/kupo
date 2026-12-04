@@ -42,6 +42,9 @@ import Data.Aeson
     , (.:)
     , (.:?)
     )
+import Data.Map.Strict
+    ( Map
+    )
 import Data.Text
     ( Text
     )
@@ -136,6 +139,8 @@ data Match = Match
     , matchCreatedAt :: Word64
     -- ^ The slot of the block that holds the output.
     , matchSpentAt :: Maybe SpentAt
+    , matchAssets :: Map Text Integer
+    -- ^ The quantity of each asset in the output, by @<policy id>.<asset name>@.
     } deriving (Eq, Show)
 
 instance FromJSON Match where
@@ -150,6 +155,7 @@ instance FromJSON Match where
         <*> o .:? "script_hash"
         <*> (o .: "created_at" >>= (.: "slot_no"))
         <*> o .:? "spent_at"
+        <*> (o .: "value" >>= (.: "assets"))
 
 -- | Where Kupo saw an output spent.
 data SpentAt = SpentAt
