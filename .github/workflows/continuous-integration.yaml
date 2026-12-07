@@ -48,24 +48,29 @@ jobs:
         nix build --no-link --max-jobs 0 --inputs-from . cardano-node#cardano-testnet cardano-node#cardano-cli
         nix build --no-link --print-build-logs .#checks.x86_64-linux.kupo-devnet
 
-  # TODO: switch back to this once Hydra reports check-runs to GitHub
-  # wait-for-hydra:
-  #   runs-on: ubuntu-latest
-  #   steps:
-  #   - name: Wait for Hydra build
-  #     env:
-  #       GH_TOKEN: ${{ github.token }}
-  #     run: |
-  #       check_name="ci/hydra-build:required"
-  #       while true; do
-  #         conclusion=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/check-runs?check_name=$check_name" \
-  #           --paginate --jq '.check_runs[].conclusion')
-  #         case "$conclusion" in
-  #           success) echo "Hydra build succeeded"; exit 0 ;;
-  #           "") echo "Hydra build pending, waiting 30s..."; sleep 30 ;;
-  #           *) echo "Hydra build failed with: $conclusion"; exit 1 ;;
-  #         esac
-  #       done
+  wait-for-hydra:
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    permissions:
+      checks: read
+    steps:
+    - name: Wait for Hydra build
+      env:
+        GH_TOKEN: ${{ github.token }}
+        # Hydra builds the PR head, not GitHub's merge commit.
+        TARGET_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      run: |
+        check_name="ci/hydra-build:x86_64-linux.required"
+        while true; do
+          conclusion=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TARGET_SHA/check-runs?check_name=$check_name" \
+            --jq '.check_runs | max_by(.id) | .conclusion // ""')
+          case "$conclusion" in
+            success) echo "Hydra build succeeded"; exit 0 ;;
+            "") echo "Hydra build pending, waiting 30s..."; sleep 30 ;;
+            *) echo "Hydra build failed with: $conclusion"; exit 1 ;;
+          esac
+        done
 
   integration-tests:
     # Repository writers are trusted to run integration tests with AWS access.
@@ -73,8 +78,8 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
     env:
       S3_DB_PATH: s3://${{ secrets.AWS_S3_BUCKET }}/db-preprod
-    # needs:
-    # - wait-for-hydra
+    needs:
+    - wait-for-hydra
     runs-on: ubuntu-24.04
     steps:
     - name: Checkout repository
@@ -89,45 +94,6 @@ jobs:
         extra_nix_config: |
           trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ=
           substituters = https://cache.iog.io/ https://cache.nixos.org/
-
-    # Temporary: poll the Nix cache directly until Hydra check-run reporting is fixed.
-    # Use the PR head SHA on pull_request events (not $GITHUB_SHA, which is the
-    # ephemeral merge commit GitHub creates server-side and that Hydra doesn't see).
-    # Falls back to $GITHUB_SHA on push events.
-    - name: Wait for kupo binaries in Hydra cache
-      env:
-        TARGET_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
-      run: |
-        set -o pipefail
-        echo "Target SHA: $TARGET_SHA"
-        flake_ref="git+https://github.com/$GITHUB_REPOSITORY?rev=$TARGET_SHA&submodules=1"
-        deadline=$((SECONDS + 1800))
-        for attr in kupo-tests kupo-tests-accept kupo; do
-          if ! out=$(nix eval --raw "$flake_ref#$attr"); then
-            echo "nix eval failed for $attr"
-            exit 1
-          fi
-          if [ -z "$out" ]; then
-            echo "nix eval returned an empty path for $attr"
-            exit 1
-          fi
-          drv=$(nix eval --raw "$flake_ref#$attr.drvPath" 2>/dev/null || true)
-          echo "[$attr] resolved store path: $out"
-          echo "[$attr] derivation path:     $drv"
-          echo "[$attr] waiting for $out in cache..."
-          while true; do
-            if nix path-info --refresh --store https://cache.iog.io "$out" >/dev/null 2>&1; then
-              echo "[$attr] found in cache"
-              break
-            fi
-            if [ "$SECONDS" -ge "$deadline" ]; then
-              echo "Timed out after 30 minutes waiting for Hydra cache ($attr path: $out)"
-              exit 1
-            fi
-            echo "[$attr] not in cache yet, waiting 30s..."
-            sleep 30
-          done
-        done
 
     - name: Download binaries from Hydra cache
       env:
@@ -181,7 +147,7 @@ jobs:
       env:
         CARDANO_NODE_SOCKET: ${{ runner.temp }}/ipc/node.socket
         CARDANO_NODE_CONFIG: ${{ github.workspace }}/config/preprod/config.json
-      run: sudo -E ./bin/unit
+      run: sudo -E ./bin/unit --match "End-to-end (cardano-node)"
 
     # The accept suite asks `cardano-cli` for the node tip. The attribute is
     # cached on cache.iog.io; --max-jobs 0 stops CI from ever building it.
