@@ -14,6 +14,12 @@ import Cardano.Ledger.Allegra.TxAuxData
     )
 import Cardano.Ledger.Alonzo.TxAuxData
     ( AlonzoTxAuxData (..)
+    , AlonzoTxAuxDataRaw (..)
+    )
+import Cardano.Ledger.MemoBytes
+    ( MemoBytes (Memo)
+    , Memoized
+    , getMemoRawBytes
     )
 import Cardano.Ledger.Shelley.TxAuxData
     ( Metadatum (..)
@@ -26,6 +32,9 @@ import Kupo.Data.Cardano.MetadataHash
     ( MetadataHash
     , metadataHashToJson
     )
+import Kupo.Data.Cardano.NativeScript
+    ( upgradeNativeScript
+    )
 import Kupo.Data.Cardano.TransactionId
     ( TransactionId
     , transactionIdToJson
@@ -35,9 +44,7 @@ import Ouroboros.Consensus.Util
     )
 
 import qualified Cardano.Ledger.Allegra.Scripts as Ledger.Allegra
-import qualified Cardano.Ledger.Api.Era as Ledger
 import qualified Cardano.Ledger.Core as Ledger
-import qualified Cardano.Ledger.Dijkstra.Scripts as Ledger.Dijkstra
 import qualified Cardano.Ledger.Shelley.TxAuxData as Ledger
 import qualified Data.Aeson as Json
 import qualified Data.Aeson.Encoding as Json
@@ -174,38 +181,55 @@ metadataToJson' (transactionId, topLevelTransactionId, hash, meta) =
         ]
 
 fromShelleyMetadata :: ShelleyTxAuxData ShelleyEra -> Metadata
-fromShelleyMetadata (ShelleyTxAuxData labels) =
-    AlonzoTxAuxData labels mempty mempty
+fromShelleyMetadata auxData@(ShelleyTxAuxData labels) =
+    withOriginalBytes auxData $ AlonzoTxAuxDataRaw labels mempty mempty
 {-# INLINABLE fromShelleyMetadata #-}
 
 fromAllegraMetadata :: AllegraTxAuxData AllegraEra -> Metadata
-fromAllegraMetadata (AllegraTxAuxData labels timelocks) =
-    AlonzoTxAuxData labels (Ledger.Dijkstra.upgradeTimelock . Ledger.Allegra.translateTimelock <$> timelocks) mempty
+fromAllegraMetadata auxData@(AllegraTxAuxData labels timelocks) =
+    withOriginalBytes auxData $
+        AlonzoTxAuxDataRaw labels (upgradeNativeScript . Ledger.Allegra.translateTimelock <$> timelocks) mempty
 {-# INLINABLE fromAllegraMetadata #-}
 
 fromMaryMetadata :: AllegraTxAuxData MaryEra -> Metadata
-fromMaryMetadata (AllegraTxAuxData labels timelocks) =
-    AlonzoTxAuxData labels (Ledger.Dijkstra.upgradeTimelock . Ledger.Allegra.translateTimelock <$> timelocks) mempty
+fromMaryMetadata auxData@(AllegraTxAuxData labels timelocks) =
+    withOriginalBytes auxData $
+        AlonzoTxAuxDataRaw labels (upgradeNativeScript . Ledger.Allegra.translateTimelock <$> timelocks) mempty
 {-# INLINABLE fromMaryMetadata #-}
 
 fromAlonzoMetadata :: AlonzoTxAuxData AlonzoEra -> Metadata
-fromAlonzoMetadata =
-    fromConwayMetadata . Ledger.upgradeTxAuxData . Ledger.upgradeTxAuxData
+fromAlonzoMetadata auxData@(AlonzoTxAuxData labels timelocks plutus) =
+    withOriginalBytes auxData $
+        AlonzoTxAuxDataRaw labels (upgradeNativeScript . Ledger.Allegra.translateTimelock <$> timelocks) plutus
 {-# INLINABLE fromAlonzoMetadata #-}
 
 fromBabbageMetadata :: AlonzoTxAuxData BabbageEra -> Metadata
-fromBabbageMetadata =
-    fromConwayMetadata . Ledger.upgradeTxAuxData
+fromBabbageMetadata auxData@(AlonzoTxAuxData labels timelocks plutus) =
+    withOriginalBytes auxData $
+        AlonzoTxAuxDataRaw labels (upgradeNativeScript . Ledger.Allegra.translateTimelock <$> timelocks) plutus
 {-# INLINABLE fromBabbageMetadata #-}
 
 fromConwayMetadata :: AlonzoTxAuxData ConwayEra -> Metadata
-fromConwayMetadata (AlonzoTxAuxData labels timelocks plutus) =
-    AlonzoTxAuxData labels (Ledger.Dijkstra.upgradeTimelock <$> timelocks) plutus
+fromConwayMetadata auxData@(AlonzoTxAuxData labels timelocks plutus) =
+    withOriginalBytes auxData $
+        AlonzoTxAuxDataRaw labels (upgradeNativeScript <$> timelocks) plutus
 {-# INLINABLE fromConwayMetadata #-}
 
 --
 -- Helpers
 --
+
+-- | Dijkstra metadata with the bytes of the original era's auxiliary data, so that its
+-- bytes and hash match the chain; the ledger's builder would encode it afresh.
+withOriginalBytes
+    :: Memoized auxData
+    => auxData
+    -- ^ Auxiliary data of an earlier era, as decoded from the chain.
+    -> AlonzoTxAuxDataRaw DijkstraEra
+    -- ^ Its contents, converted to Dijkstra.
+    -> Metadata
+withOriginalBytes auxData contents =
+    MkAlonzoTxAuxData . Memo contents $ getMemoRawBytes auxData
 
 -- | Converting between 'ByteArray' (unpinned) and 'ByteString' (pinned) copies the
 -- bytes. Harmless: the ledger caps metadata byte strings at 64 bytes.

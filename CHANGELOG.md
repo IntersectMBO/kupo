@@ -49,6 +49,10 @@
 
 - When following a Hydra head, Kupo now reads a transaction's phase-2 validity flag, as it does when connected to a node: a transaction marked invalid spends only its collateral and creates only its collateral return. Before, Kupo indexed every Hydra transaction as valid.
 
+- When Kupo follows a node or a Hydra head, it now keeps the on-chain bytes of native scripts from transaction witnesses, auxiliary data and output reference scripts, so the scripts that `/scripts` returns and the script hashes that Kupo reports match the chain. Kupo 2.12.0 and the development builds since then re-encoded these scripts, so a script that was not in the ledger's own encoding got other bytes and, in auxiliary data and reference scripts, another hash. Resynchronise a database that Kupo 2.12.0 or such a development build synchronised from a node or a Hydra head, to correct the native scripts stored in it.
+
+- When Kupo follows a node, `/metadata` now returns the original bytes of each transaction's metadata in `raw`, and its `hash` matches the transaction's auxiliary data hash, for every era. Kupo used to re-encode the metadata of Shelley to Babbage transactions, and Kupo 2.12.0 and the development builds since then also re-encoded Conway metadata, so `raw` and `hash` could differ from the chain, most often for metadata in the older plain map form. This needs no resynchronisation.
+
 #### Removed
 
 N/A

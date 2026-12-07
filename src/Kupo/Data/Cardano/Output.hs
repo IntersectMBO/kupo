@@ -23,6 +23,7 @@ import Kupo.Data.Cardano.Datum
 import Kupo.Data.Cardano.Script
     ( ComparableScript
     , Script
+    , fromConwayScript
     , hashScript
     , toComparableScript
     )
@@ -116,14 +117,18 @@ fromBabbageOutput
     :: Ledger.Core.TxOut BabbageEra
     -> Output
 fromBabbageOutput =
-    Ledger.Core.upgradeTxOut . Ledger.Core.upgradeTxOut
+    fromConwayOutput . Ledger.Core.upgradeTxOut
 {-# INLINABLE fromBabbageOutput #-}
 
 fromConwayOutput
     :: Ledger.Core.TxOut ConwayEra
     -> Output
-fromConwayOutput =
-    Ledger.Core.upgradeTxOut
+fromConwayOutput = \case
+    -- The only constructor that carries a reference script.
+    Ledger.Babbage.TxOutCompactRefScript address value datum script ->
+        Ledger.Babbage.TxOutCompactRefScript address value (Ledger.translateDatum datum) $ fromConwayScript script
+    output ->
+        Ledger.Core.upgradeTxOut output
 {-# INLINABLE fromConwayOutput #-}
 
 getAddress
