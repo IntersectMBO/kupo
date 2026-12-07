@@ -138,7 +138,10 @@ spec = parallel $ do
           let prefix = "Error in $: Hydra transaction of type Tx ConwayEra: "
           let newDijkstraTransaction = do
                   [input, subInput] <- generate (vectorOf 2 genOutputReference)
-                  [output, subOutput] <- generate (vectorOf 2 genOutput)
+                  [output, generatedSubOutput] <- generate (vectorOf 2 genOutput)
+                  -- A reference script in this output would join the witness script in `scripts`.
+                  let subOutput :: Ledger.TxOut DijkstraEra
+                      subOutput = generatedSubOutput & Ledger.referenceScriptTxOutL .~ SNothing
                   datum <- generate genBinaryData
                   redeemer <- generate genBinaryData
                   let dijkstraData :: BinaryData -> Plutus.Data DijkstraEra
