@@ -550,7 +550,7 @@ newStubbedApplication defaultPatterns = do
                             , appliedSubTransactions = []
                             , unappliedSubTransactions = []
                             }
-                    pure $ PartialBlock { blockPoint, blockBody, hasTransactionStubs = False }
+                    pure $ PartialBlock { blockPoint, blockBody, hasTransactionStubs = False, hasRebuiltBytes = False }
         )
         patternsVar
         healthStub

@@ -53,6 +53,10 @@
 
 - When Kupo follows a node, `/metadata` now returns the original bytes of each transaction's metadata in `raw`, and its `hash` matches the transaction's auxiliary data hash, for every era. Kupo used to re-encode the metadata of Shelley to Babbage transactions, and Kupo 2.12.0 and the development builds since then also re-encoded Conway metadata, so `raw` and `hash` could differ from the chain, most often for metadata in the older plain map form. This needs no resynchronisation.
 
+- When Kupo follows an Ogmios that runs with `--include-transaction-cbor` or `--include-cbor` (Ogmios v6.0.0 and later), it now reads each transaction from its CBOR, as it does when it follows a node. `/metadata` then returns the original bytes of each transaction's metadata in `raw`, with a `hash` that matches the transaction's auxiliary data hash, and Kupo stores native scripts with their on-chain bytes and hashes. Without these flags, Kupo still rebuilds metadata and native scripts from Ogmios' JSON, and now logs a warning once per run that names the flag. Kupo logs the same warning when it cannot decode the CBOR of a transaction and falls back to its JSON. Native scripts that Kupo already stored from JSON keep their re-encoded bytes until you resynchronise; metadata needs no resynchronisation.
+
+- When Kupo follows a node, it now indexes the native scripts in the witnesses of Shelley-era transactions, with their on-chain bytes, as it already did through Ogmios. Earlier versions skipped them, so `/scripts` did not return them. Resynchronise a database that Kupo built from a node to add them.
+
 #### Removed
 
 N/A
