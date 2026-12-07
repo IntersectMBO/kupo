@@ -45,6 +45,10 @@
 
 - When following a Hydra head, Kupo now also indexes the reference scripts created in transaction outputs and the native scripts in transaction auxiliary data, as it does when connected to a node. Before, it indexed only the scripts in the transaction witness set, so `GET /scripts/{script_hash}` returned nothing for those other scripts, and `GET /matches` with `resolve_hashes` left their `script` field empty.
 
+- When following a Hydra head, Kupo now also indexes Dijkstra-era transactions, including their sub-transactions. Before, it could only decode Conway-era transactions (see [#29](https://github.com/IntersectMBO/kupo/issues/29)).
+
+- When following a Hydra head, Kupo now reads a transaction's phase-2 validity flag, as it does when connected to a node: a transaction marked invalid spends only its collateral and creates only its collateral return. Before, Kupo indexed every Hydra transaction as valid.
+
 #### Removed
 
 N/A
