@@ -6,9 +6,13 @@
 module Test.Kupo.Devnet.Scenario
     ( Scenario (..)
     , ExpectedMetadata (..)
+    , Context (..)
+    , Funds (..)
     , runScenario
     , expectedSpends
     , requireLoopScript
+    , fundsLovelace
+    , detailedString
     , ScenarioException (..)
     ) where
 
@@ -131,6 +135,12 @@ data Scenario = Scenario
     -- ^ The metadata of 'topLevel'.
     , subTransactionMetadata :: ExpectedMetadata
     -- ^ The metadata of 'subTransaction'.
+    , scenarioContext :: Context
+    -- ^ The handle and the files of the scenario.
+    , scenarioKeyHash :: Text
+    -- ^ The hash of the wallet key, in hex.
+    , scenarioFunds :: Funds -> TxIn
+    -- ^ The outputs of 'split'.
     }
 
 -- | The metadata that a transaction carries.
@@ -163,6 +173,7 @@ runScenario Devnet{node, wallet, workDir} = do
             , loopScriptFile
             , topLevelMetadataFile = file "top-level-metadata.json"
             , subTransactionMetadataFile = file "sub-transaction-metadata.json"
+            , canonicalMetadataFile = file "canonical-metadata.cbor"
             }
     runCardanoCli node $
         ["dijkstra", "query", "protocol-parameters", "--out-file", protocolParametersFile context]
@@ -223,6 +234,9 @@ runScenario Devnet{node, wallet, workDir} = do
         , loopScriptAddress
         , topLevelMetadata = ExpectedMetadata topLevelAuxiliaryDataHash topLevelMetadataJson
         , subTransactionMetadata = ExpectedMetadata subTransactionAuxiliaryDataHash subTransactionMetadataJson
+        , scenarioContext = context
+        , scenarioKeyHash = keyHash
+        , scenarioFunds = funds
         }
 
 -- | Every output that the scenario spends, with the transaction that spends it.
@@ -278,6 +292,8 @@ data Context = Context
     , loopScriptFile :: FilePath
     , topLevelMetadataFile :: FilePath
     , subTransactionMetadataFile :: FilePath
+    , canonicalMetadataFile :: FilePath
+    -- ^ The canonical metadata, for @--metadata-cbor-file@.
     }
 
 -- | What each output of the split transaction funds, in output order.
@@ -290,6 +306,13 @@ data Funds
     | PairTopLevelFunds
     | LockFunds
     | DirectDepositFunds
+    | WitnessScriptFunds
+    | PlainMetadataFunds
+    | IndefiniteMetadataFunds
+    | NonMinimalLabelMetadataFunds
+    | ReferenceScriptFunds
+    | SplicedSubTransactionFunds
+    | SplicedTopLevelFunds
     deriving (Bounded, Enum)
 
 fundsOf :: Text -> Funds -> TxIn

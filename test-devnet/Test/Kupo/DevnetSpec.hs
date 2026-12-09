@@ -58,7 +58,8 @@ import Test.Kupo.Devnet.CardanoCli
     , queryTip
     )
 import Test.Kupo.Devnet.Cbor
-    ( blake2b256
+    ( NativeScript (..)
+    , blake2b256
     )
 import Test.Kupo.Devnet.Environment
     ( Devnet (..)
@@ -74,6 +75,7 @@ import Test.Kupo.Devnet.KupoApi
     , Match (..)
     , Metadata (..)
     , Script (..)
+    , Spender (..)
     , SpentAt (..)
     , getCheckpointAtSlot
     , getDatum
@@ -82,6 +84,13 @@ import Test.Kupo.Devnet.KupoApi
     , getMetadata
     , getScript
     , getSpentMatches
+    )
+import Test.Kupo.Devnet.NonCanonical
+    ( NonCanonical (..)
+    , SplicedMetadata (..)
+    , assetNameHex
+    , splicedMetadataSchema
+    , submitNonCanonical
     )
 import Test.Kupo.Devnet.Scenario
     ( ExpectedMetadata (..)
@@ -93,6 +102,7 @@ import Test.Kupo.Devnet.Scenario
 
 import qualified Data.Aeson as Json
 import qualified Data.List.NonEmpty as NE
+import qualified Data.Map.Strict as Map
 import qualified Data.Text as T
 
 -- The scenario's input is checked first, since the devnet takes minutes to start.
@@ -194,10 +204,77 @@ spec = aroundAll ((requireLoopScript >>) . withDevnet) . aroundWith recordFailur
                 Health{connectionStatus} <- getHealth kupo
                 connectionStatus `shouldBe` Connected
 
+        describe "with non-canonical encodings" . beforeAllWith setUpNonCanonical $ do
+            -- The ledger checks witness scripts against their policy id or address, so these hashes are the ones on chain.
+            it "serves witness native scripts with their non-canonical bytes, under the hashes of those bytes" $
+                \(Devnet{kupo}, NonCanonical{witnessScriptMintId, mintingScripts, lockingScript, lockingScriptAddress, witnessScriptSpendId}) -> do
+                    outputs <- waitForOutputs kupo witnessScriptMintId
+                    matchAddress (NE.head outputs) `shouldBe` lockingScriptAddress
+                    matchAssets <$> toList outputs
+                        `shouldBe` [mempty, Map.fromList [(assetOf policy, quantity) | (policy, quantity) <- mintingScripts]]
+                    SpentAt{spentBy} <- waitForSpend kupo $ TxIn witnessScriptMintId 0
+                    spentBy `shouldBe` Spender witnessScriptSpendId Nothing 0
+                    forM_ (lockingScript : fmap fst mintingScripts) $ \script ->
+                        getScript kupo (nativeScriptHash script) `shouldReturn` Just (servedNativeScript script)
+
+            it "serves non-canonical metadata with its bytes on chain, and the auxiliary data hash of the transaction body" $
+                \(Devnet{kupo}, NonCanonical{splicedMetadata}) ->
+                    forM_ splicedMetadata $ expectSplicedMetadata kupo
+
+            it "serves non-canonical reference native scripts with their bytes on chain, under the hashes of those bytes" $
+                \(Devnet{kupo}, NonCanonical{referenceScriptTransactionId, splicedReferenceScripts}) -> do
+                    outputs <- waitForOutputs kupo referenceScriptTransactionId
+                    matchScriptHash <$> toList outputs
+                        `shouldBe` (Just . nativeScriptHash <$> splicedReferenceScripts) <> [Nothing]
+                    forM_ splicedReferenceScripts $ \script ->
+                        getScript kupo (nativeScriptHash script) `shouldReturn` Just (servedNativeScript script)
+
+            it "keeps the non-canonical bytes of the metadata and native scripts of a sub-transaction" $
+                \( Devnet{kupo}
+                  , NonCanonical
+                        { splicedTopLevelId
+                        , splicedSubTransactionId
+                        , subTransactionReferenceScript
+                        , subTransactionMintingScript
+                        , subTransactionSplicedMetadata
+                        }
+                  ) -> do
+                    outputs <- waitForOutputs kupo splicedSubTransactionId
+                    origin <$> toList outputs
+                        `shouldBe` [(splicedSubTransactionId, index, Just 0, Just splicedTopLevelId) | index <- [0 .. 2]]
+                    matchScriptHash <$> toList outputs
+                        `shouldBe` [Just $ nativeScriptHash subTransactionReferenceScript, Nothing, Nothing]
+                    matchAssets <$> toList outputs
+                        `shouldBe` [mempty, Map.singleton (assetOf subTransactionMintingScript) 3, mempty]
+                    forM_ [subTransactionReferenceScript, subTransactionMintingScript] $ \script ->
+                        getScript kupo (nativeScriptHash script) `shouldReturn` Just (servedNativeScript script)
+                    forM_ subTransactionSplicedMetadata $ expectSplicedMetadata kupo
+
+-- | Submit the transactions with non-canonical encodings, once the scenario has run.
+setUpNonCanonical :: (Devnet, Scenario) -> IO (Devnet, NonCanonical)
+setUpNonCanonical (devnet, Scenario{scenarioContext, scenarioKeyHash, scenarioFunds}) =
+    (devnet,) <$> submitNonCanonical scenarioContext scenarioKeyHash scenarioFunds
+
 -- | Record a failed test, so that the devnet prints its logs once, when it stops.
 recordFailure :: ActionWith Devnet -> ActionWith Devnet
 recordFailure test devnet =
     test devnet `onException` writeIORef (hasFailedTest devnet) True
+
+-- | Check that Kupo serves the metadata of a transaction with the bytes that the test spliced into it, and their hash.
+expectSplicedMetadata :: KupoServer -> SplicedMetadata -> IO ()
+expectSplicedMetadata server expected = do
+    let SplicedMetadata
+            { splicedTransactionId
+            , splicedTopLevelTransactionId
+            , splicedAuxiliaryData
+            , splicedAuxiliaryDataHash
+            } = expected
+    slot <- matchCreatedAt . NE.head <$> waitForOutputs server splicedTransactionId
+    metadata <- waitForMetadata server slot splicedTransactionId
+    metadataSummary <$> metadata
+        `shouldBe` [(splicedTransactionId, splicedTopLevelTransactionId, splicedAuxiliaryDataHash, splicedMetadataSchema)]
+    metadataRaw <$> metadata `shouldBe` [splicedAuxiliaryData]
+    blake2b256 splicedAuxiliaryData `shouldReturn` splicedAuxiliaryDataHash
 
 -- | The outputs of a transaction by output index, once Kupo has indexed them.
 waitForOutputs :: KupoServer -> Text -> IO (NonEmpty Match)
@@ -235,3 +312,11 @@ datumOf Match{matchDatumHash, matchDatumType} = (matchDatumHash, matchDatumType)
 metadataSummary :: Metadata -> (Text, Maybe Text, Text, Json.Value)
 metadataSummary Metadata{metadataTransactionId, metadataTopLevelTransactionId, metadataHash, metadataSchema} =
     (metadataTransactionId, metadataTopLevelTransactionId, metadataHash, metadataSchema)
+
+-- | What Kupo serves for a native script.
+servedNativeScript :: NativeScript -> Script
+servedNativeScript NativeScript{nativeScriptCbor} = Script{scriptBytes = nativeScriptCbor, scriptLanguage = "native"}
+
+-- | The asset @6b@ under a native policy, as Kupo names it.
+assetOf :: NativeScript -> Text
+assetOf NativeScript{nativeScriptHash} = nativeScriptHash <> "." <> assetNameHex
