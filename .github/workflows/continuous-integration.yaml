@@ -45,7 +45,7 @@ jobs:
     - name: Run tests against a cardano-testnet devnet
       timeout-minutes: 30
       run: |
-        nix build --no-link --max-jobs 0 --inputs-from . cardano-node#cardano-testnet cardano-node#cardano-cli
+        nix build --no-link --max-jobs 0 --inputs-from . cardano-node#cardano-testnet cardano-node#cardano-cli ogmios#ogmios
         nix build --no-link --print-build-logs .#checks.x86_64-linux.kupo-devnet
 
   wait-for-hydra:

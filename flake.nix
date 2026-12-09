@@ -14,6 +14,7 @@
       inputs.hackage.follows = "hackageNix";
     };
     cardano-node.url = "github:IntersectMBO/cardano-node/master";
+    ogmios.url = "git+https://github.com/IntersectMBO/ogmios?ref=master&submodules=1";
     flake-parts.url = "github:hercules-ci/flake-parts";
     iohkNix.url = "github:input-output-hk/iohk-nix";
     nixpkgs.follows = "haskellNix/nixpkgs-unstable";

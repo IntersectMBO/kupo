@@ -10,6 +10,7 @@
     ...
   }: let
     cardanoNode = inputs.cardano-node.packages.${system};
+    ogmios = inputs.ogmios.packages.${system}.ogmios;
     project = pkgs.haskell-nix.cabalProject' ({
       config,
       pkgs,
@@ -75,9 +76,9 @@
             cp -r ${self}/config ./config
           '';
 
-          # The devnet suite starts a devnet with cardano-testnet and queries its node with cardano-cli.
+          # The devnet suite starts a devnet with cardano-testnet, queries its node with cardano-cli and follows it through Ogmios.
           packages.kupo.components.tests.devnet.preCheck = ''
-            export PATH=${cardanoNode.cardano-testnet}/bin:${cardanoNode.cardano-cli}/bin:$PATH
+            export PATH=${cardanoNode.cardano-testnet}/bin:${cardanoNode.cardano-cli}/bin:${ogmios}/bin:$PATH
             export KUPO_DEVNET_LOOP_V4_SCRIPT=${inputs.cardano-node}/bench/tx-generator/scripts-fallback/LoopV4.plutus
           '';
         }
