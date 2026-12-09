@@ -6,8 +6,10 @@
   perSystem = {
     pkgs,
     lib,
+    system,
     ...
   }: let
+    cardanoNode = inputs.cardano-node.packages.${system};
     project = pkgs.haskell-nix.cabalProject' ({
       config,
       pkgs,
@@ -71,6 +73,12 @@
           packages.kupo.components.tests.unit.preCheck = ''
             cp -r ${self}/test/vectors ./test/vectors
             cp -r ${self}/config ./config
+          '';
+
+          # The devnet suite starts a devnet with cardano-testnet and queries its node with cardano-cli.
+          packages.kupo.components.tests.devnet.preCheck = ''
+            export PATH=${cardanoNode.cardano-testnet}/bin:${cardanoNode.cardano-cli}/bin:$PATH
+            export KUPO_DEVNET_LOOP_V4_SCRIPT=${inputs.cardano-node}/bench/tx-generator/scripts-fallback/LoopV4.plutus
           '';
         }
         ({pkgs, ...}: {

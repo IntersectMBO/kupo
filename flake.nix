@@ -13,6 +13,7 @@
       inputs.nixpkgs.follows = "nixpkgs";
       inputs.hackage.follows = "hackageNix";
     };
+    cardano-node.url = "github:IntersectMBO/cardano-node/master";
     flake-parts.url = "github:hercules-ci/flake-parts";
     iohkNix.url = "github:input-output-hk/iohk-nix";
     nixpkgs.follows = "haskellNix/nixpkgs-unstable";
