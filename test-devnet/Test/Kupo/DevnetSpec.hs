@@ -19,7 +19,8 @@ import Data.IORef
     ( writeIORef
     )
 import Data.List
-    ( sortOn
+    ( sort
+    , sortOn
     )
 import Data.List.NonEmpty
     ( NonEmpty
@@ -89,6 +90,7 @@ import Test.Kupo.Devnet.KupoApi
     , getMetadata
     , getScript
     , getSpentMatches
+    , getSubTransactionMatches
     )
 import Test.Kupo.Devnet.NonCanonical
     ( NonCanonical (..)
@@ -225,6 +227,19 @@ scenarioSpec = do
                 origin <$> toList outputs `shouldBe` [(transactionId, 0, Nothing, Nothing)]
             Health{connectionStatus} <- getHealth kupo
             connectionStatus `shouldBe` Connected
+
+    it "selects the outputs of the sub-transactions of a top-level transaction, and no other output" $
+        \(kupo, Scenario{topLevel, subTransaction, pairTopLevel, pairSubTransactions}) -> do
+            let expectSubTransactionOutputs topLevelId expected = do
+                    forM_ (fst <$> expected) $ waitForOutputs kupo
+                    matches <- getSubTransactionMatches kupo topLevelId
+                    sort (origin <$> matches) `shouldBe` sort
+                        [ (subId, index, Just position, Just topLevelId)
+                        | (position, (subId, count)) <- zip [0 ..] expected
+                        , index <- [0 .. count - 1]
+                        ]
+            expectSubTransactionOutputs pairTopLevel [(subId, 2) | (subId, _) <- pairSubTransactions]
+            expectSubTransactionOutputs topLevel [(subTransaction, 4)]
 
 -- | What Kupo serves after the transactions with non-canonical encodings, whatever it follows the devnet through.
 nonCanonicalSpec :: SpecWith (KupoServer, NonCanonical)
