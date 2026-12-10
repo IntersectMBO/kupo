@@ -19,7 +19,8 @@ import Data.IORef
     ( writeIORef
     )
 import Data.List
-    ( sortOn
+    ( sort
+    , sortOn
     )
 import Data.List.NonEmpty
     ( NonEmpty
@@ -41,9 +42,11 @@ import GHC.IsList
 import Test.Hspec
     ( ActionWith
     , Spec
+    , SpecWith
     , aroundAll
     , aroundWith
     , beforeAllWith
+    , beforeWith
     , describe
     , it
     , shouldBe
@@ -63,6 +66,9 @@ import Test.Kupo.Devnet.Cbor
     )
 import Test.Kupo.Devnet.Environment
     ( Devnet (..)
+    , allKupoVariants
+    , keepsNonCanonicalBytes
+    , kupoVariantName
     , poll
     , withDevnet
     )
@@ -84,6 +90,7 @@ import Test.Kupo.Devnet.KupoApi
     , getMetadata
     , getScript
     , getSpentMatches
+    , getSubTransactionMatches
     )
 import Test.Kupo.Devnet.NonCanonical
     ( NonCanonical (..)
@@ -117,138 +124,170 @@ spec = aroundAll ((requireLoopScript >>) . withDevnet) . aroundWith recordFailur
             ProtocolParameters{protocolVersion} <- queryProtocolParameters node
             protocolMajor protocolVersion `shouldBe` 12
 
-    describe "Kupo" $ do
-        it "is connected to the block producer" $ \Devnet{kupo} -> do
+    forM_ allKupoVariants $ \variant ->
+        describe ("Kupo through " <> kupoVariantName variant) . beforeWith (\devnet -> pure (devnet, kupos devnet variant)) $ do
+            it "is connected to its chain source" $ \(_, server) -> do
+                Health{connectionStatus} <- getHealth server
+                connectionStatus `shouldBe` Connected
+
+            it "has a checkpoint at the node tip" $ \(Devnet{node}, server) -> do
+                Tip{tipSlot, tipHash} <- queryTip node
+                checkpoint <- poll "a Kupo checkpoint at the node tip" 120 $ do
+                    let notYet = Left $ "no checkpoint at slot " <> T.show tipSlot
+                    maybe notYet Right <$> getCheckpointAtSlot server tipSlot
+                checkpoint `shouldBe` Checkpoint{checkpointSlot = tipSlot, checkpointHash = tipHash}
+
+    -- The scenario runs once, so that the Kupo variants index the same transactions.
+    beforeAllWith (\devnet -> (devnet,) <$> runScenario devnet) $ do
+        forM_ allKupoVariants $ \variant ->
+            describe ("Kupo through " <> kupoVariantName variant <> ", after the scenario transactions")
+                . beforeWith (\(devnet, scenario) -> pure (kupos devnet variant, scenario))
+                $ scenarioSpec
+
+        -- Transactions that Kupo rebuilds from JSON have the canonical encoding, so only the other variants keep these bytes.
+        beforeAllWith setUpNonCanonical . describe "Kupo, with non-canonical encodings" $
+            forM_ (filter keepsNonCanonicalBytes allKupoVariants) $ \variant ->
+                describe ("through " <> kupoVariantName variant)
+                    . beforeWith (\(devnet, nonCanonical) -> pure (kupos devnet variant, nonCanonical))
+                    $ nonCanonicalSpec
+
+-- | What Kupo serves after the scenario's transactions, whatever it follows the devnet through.
+scenarioSpec :: SpecWith (KupoServer, Scenario)
+scenarioSpec = do
+    it "tags sub-transaction outputs with their sub-transaction, its index and the top-level transaction" $
+        \(kupo, Scenario{topLevel, subTransaction, pairTopLevel, pairSubTransactions}) -> do
+            let expectOutputs transactionId count subTransactionIndex topLevelTransactionId = do
+                    outputs <- waitForOutputs kupo transactionId
+                    origin <$> toList outputs
+                        `shouldBe` [ (transactionId, index, subTransactionIndex, topLevelTransactionId)
+                                   | index <- [0 .. count - 1]
+                                   ]
+            expectOutputs subTransaction 4 (Just 0) (Just topLevel)
+            expectOutputs topLevel 1 Nothing Nothing
+            forM_ (zip [0 ..] pairSubTransactions) $ \(position, (subId, _)) ->
+                expectOutputs subId 2 (Just position) (Just pairTopLevel)
+            expectOutputs pairTopLevel 1 Nothing Nothing
+
+    it "records the transaction, the top-level transaction and the input index of each spend" $
+        \(kupo, scenario@Scenario{lock, redeemerHash}) -> do
+            forM_ (expectedSpends scenario) $ \(output, spender) -> do
+                SpentAt{spentBy} <- waitForSpend kupo output
+                (output, spentBy) `shouldBe` (output, spender)
+            SpentAt{spentRedeemer} <- waitForSpend kupo $ TxIn lock 0
+            redeemerHashes <- traverse blake2b256 spentRedeemer
+            redeemerHashes `shouldBe` Just redeemerHash
+
+    -- Bytes that hash to what cardano-cli computes are the bytes that cardano-cli encoded.
+    it "serves inline and embedded datums, whose bytes hash to what cardano-cli computes" $
+        \(kupo, Scenario{subTransaction, lock, inlineDatumHash, embeddedDatumHash, lockDatumHash}) -> do
+            subOutputs <- waitForOutputs kupo subTransaction
+            datumOf <$> toList subOutputs
+                `shouldBe` [ (Just inlineDatumHash, Just "inline")
+                           , (Just embeddedDatumHash, Just "hash")
+                           , (Nothing, Nothing)
+                           , (Nothing, Nothing)
+                           ]
+            lockOutputs <- waitForOutputs kupo lock
+            datumOf (NE.head lockOutputs) `shouldBe` (Just lockDatumHash, Just "inline")
+            forM_ [inlineDatumHash, embeddedDatumHash, lockDatumHash] $ \hash -> do
+                datum <- getDatum kupo hash
+                datumHashes <- traverse (blake2b256 . datumBytes) datum
+                datumHashes `shouldBe` Just hash
+
+    it "serves the guard native script and the Plutus V4 script with the bytes of their envelopes" $
+        \(kupo, Scenario{subTransaction, lock, guardScriptHash, guardScriptCbor, loopScriptHash, loopScriptCbor, loopScriptAddress}) -> do
+            subOutputs <- waitForOutputs kupo subTransaction
+            matchScriptHash <$> toList subOutputs `shouldBe` [Nothing, Nothing, Just guardScriptHash, Nothing]
+            lockOutputs <- waitForOutputs kupo lock
+            matchScriptHash <$> toList lockOutputs `shouldBe` [Nothing, Just loopScriptHash, Nothing]
+            matchAddress (NE.head lockOutputs) `shouldBe` loopScriptAddress
+            getScript kupo guardScriptHash
+                `shouldReturn` Just Script{scriptBytes = guardScriptCbor, scriptLanguage = "native"}
+            getScript kupo loopScriptHash
+                `shouldReturn` Just Script{scriptBytes = loopScriptCbor, scriptLanguage = "plutus:v4"}
+
+    it "serves the metadata of both transaction levels, with the auxiliary data hash of the transaction body" $
+        \(kupo, Scenario{topLevel, subTransaction, topLevelMetadata, subTransactionMetadata}) -> do
+            let expectations =
+                    [ (topLevel, Nothing, topLevelMetadata)
+                    , (subTransaction, Just topLevel, subTransactionMetadata)
+                    ]
+            forM_ expectations $ \(transactionId, parent, ExpectedMetadata{expectedAuxiliaryDataHash, expectedSchema}) -> do
+                slot <- matchCreatedAt . NE.head <$> waitForOutputs kupo transactionId
+                metadata <- waitForMetadata kupo slot transactionId
+                metadataSummary <$> metadata
+                    `shouldBe` [(transactionId, parent, expectedAuxiliaryDataHash, expectedSchema)]
+                rawHashes <- traverse (blake2b256 . metadataRaw) metadata
+                rawHashes `shouldBe` [expectedAuxiliaryDataHash]
+
+    it "indexes the transactions with a direct deposit and an account balance interval, and Kupo stays connected" $
+        \(kupo, Scenario{directDeposit, balanceInterval}) -> do
+            forM_ [directDeposit, balanceInterval] $ \transactionId -> do
+                outputs <- waitForOutputs kupo transactionId
+                origin <$> toList outputs `shouldBe` [(transactionId, 0, Nothing, Nothing)]
             Health{connectionStatus} <- getHealth kupo
             connectionStatus `shouldBe` Connected
 
-        it "has a checkpoint at the node tip" $ \Devnet{node, kupo} -> do
-            Tip{tipSlot, tipHash} <- queryTip node
-            checkpoint <- poll "a Kupo checkpoint at the node tip" 120 $ do
-                let notYet = Left $ "no checkpoint at slot " <> T.show tipSlot
-                maybe notYet Right <$> getCheckpointAtSlot kupo tipSlot
-            checkpoint `shouldBe` Checkpoint{checkpointSlot = tipSlot, checkpointHash = tipHash}
-
-    beforeAllWith (\devnet -> (devnet,) <$> runScenario devnet) . describe "Kupo, after the scenario transactions" $ do
-        it "tags sub-transaction outputs with their sub-transaction, its index and the top-level transaction" $
-            \(Devnet{kupo}, Scenario{topLevel, subTransaction, pairTopLevel, pairSubTransactions}) -> do
-                let expectOutputs transactionId count subTransactionIndex topLevelTransactionId = do
-                        outputs <- waitForOutputs kupo transactionId
-                        origin <$> toList outputs
-                            `shouldBe` [ (transactionId, index, subTransactionIndex, topLevelTransactionId)
-                                       | index <- [0 .. count - 1]
-                                       ]
-                expectOutputs subTransaction 4 (Just 0) (Just topLevel)
-                expectOutputs topLevel 1 Nothing Nothing
-                forM_ (zip [0 ..] pairSubTransactions) $ \(position, (subId, _)) ->
-                    expectOutputs subId 2 (Just position) (Just pairTopLevel)
-                expectOutputs pairTopLevel 1 Nothing Nothing
-
-        it "records the transaction, the top-level transaction and the input index of each spend" $
-            \(Devnet{kupo}, scenario@Scenario{lock, redeemerHash}) -> do
-                forM_ (expectedSpends scenario) $ \(output, spender) -> do
-                    SpentAt{spentBy} <- waitForSpend kupo output
-                    (output, spentBy) `shouldBe` (output, spender)
-                SpentAt{spentRedeemer} <- waitForSpend kupo $ TxIn lock 0
-                redeemerHashes <- traverse blake2b256 spentRedeemer
-                redeemerHashes `shouldBe` Just redeemerHash
-
-        -- Bytes that hash to what cardano-cli computes are the bytes that cardano-cli encoded.
-        it "serves inline and embedded datums, whose bytes hash to what cardano-cli computes" $
-            \(Devnet{kupo}, Scenario{subTransaction, lock, inlineDatumHash, embeddedDatumHash, lockDatumHash}) -> do
-                subOutputs <- waitForOutputs kupo subTransaction
-                datumOf <$> toList subOutputs
-                    `shouldBe` [ (Just inlineDatumHash, Just "inline")
-                               , (Just embeddedDatumHash, Just "hash")
-                               , (Nothing, Nothing)
-                               , (Nothing, Nothing)
-                               ]
-                lockOutputs <- waitForOutputs kupo lock
-                datumOf (NE.head lockOutputs) `shouldBe` (Just lockDatumHash, Just "inline")
-                forM_ [inlineDatumHash, embeddedDatumHash, lockDatumHash] $ \hash -> do
-                    datum <- getDatum kupo hash
-                    datumHashes <- traverse (blake2b256 . datumBytes) datum
-                    datumHashes `shouldBe` Just hash
-
-        it "serves the guard native script and the Plutus V4 script with the bytes of their envelopes" $
-            \(Devnet{kupo}, Scenario{subTransaction, lock, guardScriptHash, guardScriptCbor, loopScriptHash, loopScriptCbor, loopScriptAddress}) -> do
-                subOutputs <- waitForOutputs kupo subTransaction
-                matchScriptHash <$> toList subOutputs `shouldBe` [Nothing, Nothing, Just guardScriptHash, Nothing]
-                lockOutputs <- waitForOutputs kupo lock
-                matchScriptHash <$> toList lockOutputs `shouldBe` [Nothing, Just loopScriptHash, Nothing]
-                matchAddress (NE.head lockOutputs) `shouldBe` loopScriptAddress
-                getScript kupo guardScriptHash
-                    `shouldReturn` Just Script{scriptBytes = guardScriptCbor, scriptLanguage = "native"}
-                getScript kupo loopScriptHash
-                    `shouldReturn` Just Script{scriptBytes = loopScriptCbor, scriptLanguage = "plutus:v4"}
-
-        it "serves the metadata of both transaction levels, with the auxiliary data hash of the transaction body" $
-            \(Devnet{kupo}, Scenario{topLevel, subTransaction, topLevelMetadata, subTransactionMetadata}) -> do
-                let expectations =
-                        [ (topLevel, Nothing, topLevelMetadata)
-                        , (subTransaction, Just topLevel, subTransactionMetadata)
+    it "selects the outputs of the sub-transactions of a top-level transaction, and no other output" $
+        \(kupo, Scenario{topLevel, subTransaction, pairTopLevel, pairSubTransactions}) -> do
+            let expectSubTransactionOutputs topLevelId expected = do
+                    forM_ (fst <$> expected) $ waitForOutputs kupo
+                    matches <- getSubTransactionMatches kupo topLevelId
+                    sort (origin <$> matches) `shouldBe` sort
+                        [ (subId, index, Just position, Just topLevelId)
+                        | (position, (subId, count)) <- zip [0 ..] expected
+                        , index <- [0 .. count - 1]
                         ]
-                forM_ expectations $ \(transactionId, parent, ExpectedMetadata{expectedAuxiliaryDataHash, expectedSchema}) -> do
-                    slot <- matchCreatedAt . NE.head <$> waitForOutputs kupo transactionId
-                    metadata <- waitForMetadata kupo slot transactionId
-                    metadataSummary <$> metadata
-                        `shouldBe` [(transactionId, parent, expectedAuxiliaryDataHash, expectedSchema)]
-                    rawHashes <- traverse (blake2b256 . metadataRaw) metadata
-                    rawHashes `shouldBe` [expectedAuxiliaryDataHash]
+            expectSubTransactionOutputs pairTopLevel [(subId, 2) | (subId, _) <- pairSubTransactions]
+            expectSubTransactionOutputs topLevel [(subTransaction, 4)]
 
-        it "indexes the transactions with a direct deposit and an account balance interval, and Kupo stays connected" $
-            \(Devnet{kupo}, Scenario{directDeposit, balanceInterval}) -> do
-                forM_ [directDeposit, balanceInterval] $ \transactionId -> do
-                    outputs <- waitForOutputs kupo transactionId
-                    origin <$> toList outputs `shouldBe` [(transactionId, 0, Nothing, Nothing)]
-                Health{connectionStatus} <- getHealth kupo
-                connectionStatus `shouldBe` Connected
+-- | What Kupo serves after the transactions with non-canonical encodings, whatever it follows the devnet through.
+nonCanonicalSpec :: SpecWith (KupoServer, NonCanonical)
+nonCanonicalSpec = do
+    -- The ledger checks witness scripts against their policy id or address, so these hashes are the ones on chain.
+    it "serves witness native scripts with their non-canonical bytes, under the hashes of those bytes" $
+        \(kupo, NonCanonical{witnessScriptMintId, mintingScripts, lockingScript, lockingScriptAddress, witnessScriptSpendId}) -> do
+            outputs <- waitForOutputs kupo witnessScriptMintId
+            matchAddress (NE.head outputs) `shouldBe` lockingScriptAddress
+            matchAssets <$> toList outputs
+                `shouldBe` [mempty, Map.fromList [(assetOf policy, quantity) | (policy, quantity) <- mintingScripts]]
+            SpentAt{spentBy} <- waitForSpend kupo $ TxIn witnessScriptMintId 0
+            spentBy `shouldBe` Spender witnessScriptSpendId Nothing 0
+            forM_ (lockingScript : fmap fst mintingScripts) $ \script ->
+                getScript kupo (nativeScriptHash script) `shouldReturn` Just (servedNativeScript script)
 
-        describe "with non-canonical encodings" . beforeAllWith setUpNonCanonical $ do
-            -- The ledger checks witness scripts against their policy id or address, so these hashes are the ones on chain.
-            it "serves witness native scripts with their non-canonical bytes, under the hashes of those bytes" $
-                \(Devnet{kupo}, NonCanonical{witnessScriptMintId, mintingScripts, lockingScript, lockingScriptAddress, witnessScriptSpendId}) -> do
-                    outputs <- waitForOutputs kupo witnessScriptMintId
-                    matchAddress (NE.head outputs) `shouldBe` lockingScriptAddress
-                    matchAssets <$> toList outputs
-                        `shouldBe` [mempty, Map.fromList [(assetOf policy, quantity) | (policy, quantity) <- mintingScripts]]
-                    SpentAt{spentBy} <- waitForSpend kupo $ TxIn witnessScriptMintId 0
-                    spentBy `shouldBe` Spender witnessScriptSpendId Nothing 0
-                    forM_ (lockingScript : fmap fst mintingScripts) $ \script ->
-                        getScript kupo (nativeScriptHash script) `shouldReturn` Just (servedNativeScript script)
+    it "serves non-canonical metadata with its bytes on chain, and the auxiliary data hash of the transaction body" $
+        \(kupo, NonCanonical{splicedMetadata}) ->
+            forM_ splicedMetadata $ expectSplicedMetadata kupo
 
-            it "serves non-canonical metadata with its bytes on chain, and the auxiliary data hash of the transaction body" $
-                \(Devnet{kupo}, NonCanonical{splicedMetadata}) ->
-                    forM_ splicedMetadata $ expectSplicedMetadata kupo
+    it "serves non-canonical reference native scripts with their bytes on chain, under the hashes of those bytes" $
+        \(kupo, NonCanonical{referenceScriptTransactionId, splicedReferenceScripts}) -> do
+            outputs <- waitForOutputs kupo referenceScriptTransactionId
+            matchScriptHash <$> toList outputs
+                `shouldBe` (Just . nativeScriptHash <$> splicedReferenceScripts) <> [Nothing]
+            forM_ splicedReferenceScripts $ \script ->
+                getScript kupo (nativeScriptHash script) `shouldReturn` Just (servedNativeScript script)
 
-            it "serves non-canonical reference native scripts with their bytes on chain, under the hashes of those bytes" $
-                \(Devnet{kupo}, NonCanonical{referenceScriptTransactionId, splicedReferenceScripts}) -> do
-                    outputs <- waitForOutputs kupo referenceScriptTransactionId
-                    matchScriptHash <$> toList outputs
-                        `shouldBe` (Just . nativeScriptHash <$> splicedReferenceScripts) <> [Nothing]
-                    forM_ splicedReferenceScripts $ \script ->
-                        getScript kupo (nativeScriptHash script) `shouldReturn` Just (servedNativeScript script)
-
-            it "keeps the non-canonical bytes of the metadata and native scripts of a sub-transaction" $
-                \( Devnet{kupo}
-                  , NonCanonical
-                        { splicedTopLevelId
-                        , splicedSubTransactionId
-                        , subTransactionReferenceScript
-                        , subTransactionMintingScript
-                        , subTransactionSplicedMetadata
-                        }
-                  ) -> do
-                    outputs <- waitForOutputs kupo splicedSubTransactionId
-                    origin <$> toList outputs
-                        `shouldBe` [(splicedSubTransactionId, index, Just 0, Just splicedTopLevelId) | index <- [0 .. 2]]
-                    matchScriptHash <$> toList outputs
-                        `shouldBe` [Just $ nativeScriptHash subTransactionReferenceScript, Nothing, Nothing]
-                    matchAssets <$> toList outputs
-                        `shouldBe` [mempty, Map.singleton (assetOf subTransactionMintingScript) 3, mempty]
-                    forM_ [subTransactionReferenceScript, subTransactionMintingScript] $ \script ->
-                        getScript kupo (nativeScriptHash script) `shouldReturn` Just (servedNativeScript script)
-                    forM_ subTransactionSplicedMetadata $ expectSplicedMetadata kupo
+    it "keeps the non-canonical bytes of the metadata and native scripts of a sub-transaction" $
+        \( kupo
+          , NonCanonical
+                { splicedTopLevelId
+                , splicedSubTransactionId
+                , subTransactionReferenceScript
+                , subTransactionMintingScript
+                , subTransactionSplicedMetadata
+                }
+          ) -> do
+            outputs <- waitForOutputs kupo splicedSubTransactionId
+            origin <$> toList outputs
+                `shouldBe` [(splicedSubTransactionId, index, Just 0, Just splicedTopLevelId) | index <- [0 .. 2]]
+            matchScriptHash <$> toList outputs
+                `shouldBe` [Just $ nativeScriptHash subTransactionReferenceScript, Nothing, Nothing]
+            matchAssets <$> toList outputs
+                `shouldBe` [mempty, Map.singleton (assetOf subTransactionMintingScript) 3, mempty]
+            forM_ [subTransactionReferenceScript, subTransactionMintingScript] $ \script ->
+                getScript kupo (nativeScriptHash script) `shouldReturn` Just (servedNativeScript script)
+            forM_ subTransactionSplicedMetadata $ expectSplicedMetadata kupo
 
 -- | Submit the transactions with non-canonical encodings, once the scenario has run.
 setUpNonCanonical :: (Devnet, Scenario) -> IO (Devnet, NonCanonical)

@@ -2,10 +2,14 @@
 -- License, v. 2.0. If a copy of the MPL was not distributed with this
 -- file, You can obtain one at http://mozilla.org/MPL/2.0/.
 
--- | Start a cardano-testnet devnet and a Kupo that follows its block producer.
--- The executables @cardano-testnet@, @cardano-cli@ and @kupo@ must be on the PATH.
+-- | Start a cardano-testnet devnet, and the Kupo instances that follow its block producer.
+-- The executables @cardano-testnet@, @cardano-cli@, @ogmios@ and @kupo@ must be on the PATH.
 module Test.Kupo.Devnet.Environment
     ( Devnet (..)
+    , KupoVariant (..)
+    , allKupoVariants
+    , kupoVariantName
+    , keepsNonCanonicalBytes
     , withDevnet
     , poll
     , Wallet (..)
@@ -48,6 +52,9 @@ import Data.IORef
     , newIORef
     , readIORef
     )
+import Data.List
+    ( isSuffixOf
+    )
 import Data.Maybe
     ( isJust
     , isNothing
@@ -61,8 +68,12 @@ import GHC.Clock
     )
 import Network.HTTP.Client
     ( HttpException
+    , Manager
     , defaultManagerSettings
+    , httpLbs
     , newManager
+    , parseRequest
+    , responseBody
     )
 import Network.Socket
     ( Family (..)
@@ -141,19 +152,46 @@ import qualified Data.Text as T
 import qualified Data.Text.Encoding as T
 import qualified Data.Text.IO as T
 
--- | A running devnet: cardano-testnet nodes and a Kupo that follows the block producer.
+-- | A running devnet: cardano-testnet nodes and the Kupo instances that follow the block producer.
 data Devnet = Devnet
     { node :: Node
     -- ^ The block producer.
     , wallet :: Wallet
     -- ^ The first wallet that cardano-testnet funds at genesis.
-    , kupo :: KupoServer
-    -- ^ The Kupo that follows the block producer.
+    , kupos :: KupoVariant -> KupoServer
+    -- ^ The Kupo of each variant. All of them index the same chain from its origin.
     , workDir :: FilePath
     -- ^ The temporary directory that holds every file and log of the devnet.
     , hasFailedTest :: IORef Bool
     -- ^ Set it when a test fails: the devnet then prints its logs once, when it stops.
     }
+
+-- | How a Kupo follows the devnet.
+data KupoVariant
+    = NodeSocket
+    -- ^ Through the node's socket.
+    | OgmiosCbor
+    -- ^ Through Ogmios, which sends the CBOR of every transaction.
+    | OgmiosJson
+    -- ^ Through Ogmios, which sends JSON only, so Kupo rebuilds the transactions from it.
+    deriving (Eq, Show, Enum, Bounded)
+
+allKupoVariants :: [KupoVariant]
+allKupoVariants = [minBound .. maxBound]
+
+kupoVariantName :: KupoVariant -> String
+kupoVariantName = \case
+    NodeSocket -> "node socket"
+    OgmiosCbor -> "Ogmios with CBOR"
+    OgmiosJson -> "Ogmios with JSON"
+
+-- | Whether the variant can keep the bytes of a non-canonical encoding.
+-- A transaction that Kupo rebuilds from JSON has the canonical encoding.
+keepsNonCanonicalBytes :: KupoVariant -> Bool
+keepsNonCanonicalBytes = \case
+    NodeSocket -> True
+    OgmiosCbor -> True
+    OgmiosJson -> False
 
 -- | Run an action against a fresh devnet, then stop every process and remove the devnet's files.
 withDevnet
@@ -161,16 +199,25 @@ withDevnet
     -- ^ The action to run while the devnet is up.
     -> IO a
 withDevnet action = do
-    requireExecutables ["cardano-testnet", "cardano-cli", "kupo"]
+    requireExecutables ["cardano-testnet", "cardano-cli", "ogmios", "kupo"]
     hasFailedTest <- newIORef False
     -- A short directory keeps node socket paths within the 108-byte limit of Unix sockets.
     bracket (createTempDirectory "/tmp" "kupo-devnet") removePathForcibly $ \dir -> do
-        let run = withTestnet dir $ \Testnet{testnetNode, testnetNodeConfig, testnetWallet} ->
-                withKupo dir testnetNode testnetNodeConfig $ \server ->
+        manager <- newManager defaultManagerSettings
+        -- Each Ogmios starts before the Kupo that follows it, so the Kupos stop before their Ogmios and the testnet.
+        let run = withTestnet dir $ \Testnet{testnetNode = testnetNode@Node{nodeSocket}, testnetNodeConfig, testnetWallet} ->
+                withOgmios dir manager "ogmios-cbor" nodeSocket testnetNodeConfig ["--include-transaction-cbor"] $ \ogmiosCbor ->
+                withOgmios dir manager "ogmios-json" nodeSocket testnetNodeConfig [] $ \ogmiosJson ->
+                withKupo dir manager "kupo" ["--node-socket", nodeSocket, "--node-config", testnetNodeConfig] $ \nodeSocketKupo ->
+                withKupo dir manager "kupo-ogmios-cbor" (ogmiosArgs ogmiosCbor) $ \ogmiosCborKupo ->
+                withKupo dir manager "kupo-ogmios-json" (ogmiosArgs ogmiosJson) $ \ogmiosJsonKupo ->
                     action Devnet
                         { node = testnetNode
                         , wallet = testnetWallet
-                        , kupo = server
+                        , kupos = \case
+                            NodeSocket -> nodeSocketKupo
+                            OgmiosCbor -> ogmiosCborKupo
+                            OgmiosJson -> ogmiosJsonKupo
                         , workDir = dir
                         , hasFailedTest
                         }
@@ -347,51 +394,132 @@ instance FromJSON Manifest where
             <*> pure firstWallet
 
 --
+-- Ogmios
+--
+
+-- | The port of a running Ogmios, which listens on the loopback interface.
+newtype OgmiosPort = OgmiosPort Int
+
+-- | The arguments that make Kupo follow the chain through an Ogmios.
+ogmiosArgs :: OgmiosPort -> [String]
+ogmiosArgs (OgmiosPort port) = ["--ogmios-host", "127.0.0.1", "--ogmios-port", show port]
+
+withOgmios
+    :: FilePath
+    -> Manager
+    -> String
+    -- ^ The name of the instance, for its log file.
+    -> FilePath
+    -- ^ The socket of the node.
+    -> FilePath
+    -- ^ The node configuration.
+    -> [String]
+    -- ^ More arguments.
+    -> (OgmiosPort -> IO a)
+    -> IO a
+withOgmios dir manager name nodeSocket nodeConfig extraArgs action =
+    withServer dir name "ogmios" "Ogmios to connect to the node" prepare probeConnection $ action . OgmiosPort
+  where
+    prepare port = pure $
+        [ "--node-socket", nodeSocket
+        , "--node-config", nodeConfig
+        , "--host", "127.0.0.1"
+        , "--port", show port
+        ] <> extraArgs
+
+    probeConnection port = do
+        request <- parseRequest $ "http://127.0.0.1:" <> show port <> "/health"
+        response <- try $ httpLbs request manager
+        pure $ do
+            body <- first (T.show @HttpException) response
+            OgmiosHealth{ogmiosConnectionStatus} <- first T.pack $ Json.eitherDecode $ responseBody body
+            if ogmiosConnectionStatus == "connected"
+                then Right ()
+                else Left "Ogmios is not connected to the node"
+
+-- | The part of the output of Ogmios's @GET /health@ that the devnet needs.
+newtype OgmiosHealth = OgmiosHealth
+    { ogmiosConnectionStatus :: Text
+    }
+
+instance FromJSON OgmiosHealth where
+    parseJSON = Json.withObject "OgmiosHealth" $ \o -> OgmiosHealth <$> o .: "connectionStatus"
+
+--
 -- Kupo
 --
 
-withKupo :: FilePath -> Node -> FilePath -> (KupoServer -> IO a) -> IO a
-withKupo dir Node{nodeSocket} nodeConfig action = do
-    manager <- newManager defaultManagerSettings
-    -- Another process can take the free port before Kupo binds it, so a Kupo that exits during startup gets a second try.
-    firstAttempt <- startKupo manager
-    either (const $ startKupo manager >>= either throwIO pure) pure firstAttempt
+withKupo
+    :: FilePath
+    -> Manager
+    -> String
+    -- ^ The name of the instance, for its log file and database directory.
+    -> [String]
+    -- ^ How Kupo follows the chain.
+    -> (KupoServer -> IO a)
+    -> IO a
+withKupo dir manager name sourceArgs action =
+    withServer dir name "kupo" "Kupo to connect to its chain source" prepare probeConnection $ \port ->
+        action KupoServer{kupoManager = manager, kupoPort = port}
   where
-    startKupo manager = do
-        port <- getFreePort
-        let server = KupoServer{kupoManager = manager, kupoPort = port}
-            databaseDir = dir </> "kupo"
-            args =
-                [ "--node-socket", nodeSocket
-                , "--node-config", nodeConfig
-                , "--since", "origin"
-                , "--match", "*"
-                , "--workdir", databaseDir
-                , "--host", "127.0.0.1"
-                , "--port", show port
-                ]
+    databaseDir = dir </> name
+
+    prepare port = do
         removePathForcibly databaseDir
         createDirectory databaseDir
-        bracket (startLogged (dir </> kupoLog) $ proc "kupo" args) stopKupo $ \process -> do
+        pure $
+            sourceArgs
+                <> [ "--since", "origin"
+                   , "--match", "*"
+                   , "--workdir", databaseDir
+                   , "--host", "127.0.0.1"
+                   , "--port", show port
+                   ]
+
+    probeConnection port =
+        either (Left . T.show @HttpException) checkConnected
+            <$> try (getHealth KupoServer{kupoManager = manager, kupoPort = port})
+
+    checkConnected Health{connectionStatus}
+        | connectionStatus == Connected = Right ()
+        | otherwise = Left "Kupo is not connected to its chain source"
+
+-- | Run a server on a free port, once its probe succeeds, and stop it afterwards.
+-- Another process can take the free port before the server binds it, so a server that exits during startup gets a second try.
+withServer
+    :: FilePath
+    -- ^ The devnet's working directory, where the server logs.
+    -> String
+    -- ^ The name of the instance, for its log file.
+    -> String
+    -- ^ The executable.
+    -> Text
+    -- ^ What the probe waits for, for the timeout message.
+    -> (Int -> IO [String])
+    -- ^ The arguments of the executable, given the port.
+    -> (Int -> IO (Either Text ()))
+    -- ^ The probe: 'Left' says why the server is not ready yet.
+    -> (Int -> IO a)
+    -> IO a
+withServer dir name executable what prepare probe action = do
+    firstAttempt <- start
+    either (const $ start >>= either throwIO pure) pure firstAttempt
+  where
+    start = do
+        port <- getFreePort
+        args <- prepare port
+        bracket (startLogged (dir </> name <> ".log") $ proc executable args) stopServer $ \process -> do
             startup <- tryJust exitedDuringStartup $
-                poll "Kupo to connect to the node" 120 $ probeConnection process server
-            traverse (const $ action server) startup
+                poll what 120 $ throwIfExited name process >> probe port
+            traverse (const $ action port) startup
 
     exitedDuringStartup = \case
         exception@ProcessExited{} -> Just exception
         _ -> Nothing
 
-    probeConnection process server = do
-        throwIfExited "kupo" process
-        either (Left . T.show @HttpException) checkConnected <$> try (getHealth server)
-
-    checkConnected Health{connectionStatus}
-        | connectionStatus == Connected = Right ()
-        | otherwise = Left "Kupo is not connected to the node"
-
--- | Send Kupo SIGTERM, then SIGKILL, with a bounded wait after each.
-stopKupo :: Process () () () -> IO ()
-stopKupo process = do
+-- | Send a server SIGTERM, then SIGKILL, with a bounded wait after each.
+stopServer :: Process () () () -> IO ()
+stopServer process = do
     forM_ [sigTERM, sigKILL] $ \signal -> do
         getPid process >>= traverse_ (signalQuietly signal)
         void $ waitUntil 10 $ isJust <$> getExitCode process
@@ -447,8 +575,10 @@ releaseIfExited process = do
 logFiles :: FilePath -> IO [FilePath]
 logFiles dir = do
     nodeDirs <- nodeLogDirs $ testnetDir dir
+    logs <- filter (".log" `isSuffixOf`) <$> listDirectory dir
     filterM doesFileExist $
-        [dir </> testnetLog, dir </> kupoLog]
+        [dir </> testnetLog]
+            <> [dir </> file | file <- logs, file /= testnetLog]
             <> [nodeDir </> file | nodeDir <- nodeDirs, file <- ["stdout.log", "stderr.log"]]
 
 -- | The directories where cardano-testnet keeps the logs of each node.
@@ -463,6 +593,3 @@ testnetDir dir = dir </> "testnet"
 
 testnetLog :: FilePath
 testnetLog = "cardano-testnet.log"
-
-kupoLog :: FilePath
-kupoLog = "kupo.log"

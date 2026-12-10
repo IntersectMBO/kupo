@@ -20,6 +20,7 @@ module Test.Kupo.Devnet.KupoApi
     , Spender (..)
     , getMatches
     , getSpentMatches
+    , getSubTransactionMatches
       -- * Datums, scripts and metadata
     , Datum (..)
     , getDatum
@@ -202,6 +203,16 @@ getSpentMatches
     -> IO [Match]
 getSpentMatches server matchPattern =
     getJson server $ "/matches/" <> T.unpack matchPattern <> "?spent"
+
+-- | Ask Kupo for the outputs of the sub-transactions that a top-level transaction embeds.
+getSubTransactionMatches
+    :: KupoServer
+    -- ^ The Kupo to ask.
+    -> Text
+    -- ^ The id of the top-level transaction.
+    -> IO [Match]
+getSubTransactionMatches server topLevelTransactionId =
+    getJson server $ "/matches/*?top_level_transaction_id=" <> T.unpack topLevelTransactionId
 
 -- | A datum that Kupo serves.
 newtype Datum = Datum
