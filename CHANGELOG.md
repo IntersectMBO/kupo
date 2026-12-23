@@ -23,11 +23,13 @@
 
 #### Changed
 
-- Kupo now requires cardano-node 11.1 or later. It talks to the node over node-to-client version 23 only, so older nodes are no longer supported.
+- Kupo now requires cardano-node 11.1 or later. It talks to the node over node-to-client version 23 only, so older nodes are no longer supported. To index Dijkstra blocks directly from a node, use cardano-node 11.3 or later; cardano-node 11.1 and 11.2 work for earlier eras only.
 
 - Kupo is now built with GHC 9.12.
 
-- Kupo is now built against the ledger and consensus libraries of cardano-node 11.2 (cardano-ledger-core 1.23 and ouroboros-consensus 5.4).
+- Kupo is now built against the ledger and consensus libraries of cardano-node 11.3 (cardano-ledger-core 1.24 and ouroboros-consensus 6.0).
+
+- Kupo now works with cardano-node 11.3, both when it is connected directly to the node and through an Ogmios that supports it (https://github.com/IntersectMBO/ogmios/pull/101).
 
 - Fixed the input index and the redeemer reported in `spent_at` (`input_index` and `redeemer`) for transactions that spend two or more inputs. Since 2.10.0, Kupo numbered the inputs from the last one, so the index and the redeemer did not match the ledger. They now follow the ledger's input order. For the spends recorded before the upgrade, Kupo registers a data repair, and warns at every start until it is applied. If the index matches `*`, was synchronised from origin and was never pruned with `--prune-utxo`, run `kupo db migrate --confirm-complete-index` to apply it; otherwise, resynchronise.
 

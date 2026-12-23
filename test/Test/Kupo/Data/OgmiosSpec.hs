@@ -129,6 +129,7 @@ import Test.QuickCheck.Monadic
     )
 
 import qualified Cardano.Ledger.Dijkstra.Core as Ledger
+import qualified Cardano.Ledger.MempoolTx as Ledger
 import qualified Data.Aeson as Json
 import qualified Data.Aeson.Key as Key
 import qualified Data.Aeson.KeyMap as KeyMap
@@ -365,7 +366,7 @@ spec = parallel $ context "can decode relevant Ogmios' test vectors" $ do
                         keepsNativeScriptBytesIn witnessScript (witnessedScripts @PartialBlock tx)
 
         it "keeps the on-chain bytes of a Shelley witness script when following a node too" $ do
-            let tx = unsafeDecodeCborAnn @ShelleyEra "Tx" decCBOR . fromStrict $
+            let tx = Ledger.unwrapMempoolTx . unsafeDecodeCborAnn @ShelleyEra "Tx" decCBOR . fromStrict $
                     transaction shelleyBody (scriptWitnesses nonCanonicalMultiSig) (unsafeDecodeBase16 metadataMap)
             keepsNativeScriptBytesIn nonCanonicalMultiSig (witnessedScripts @Block (TransactionShelley tx))
 
@@ -1019,4 +1020,5 @@ readTransactionJson file =
 readTransaction :: FilePath -> IO (Ledger.Tx Ledger.TopTx DijkstraEra)
 readTransaction file = do
     hex <- decodeUtf8 <$> readFileBS file
-    pure $ unsafeDecodeCborAnn @DijkstraEra "Tx" decCBOR (toLazy . unsafeDecodeBase16 $ Text.strip hex)
+    pure . Ledger.unwrapMempoolTx $
+        unsafeDecodeCborAnn @DijkstraEra "Tx" decCBOR (toLazy . unsafeDecodeBase16 $ Text.strip hex)

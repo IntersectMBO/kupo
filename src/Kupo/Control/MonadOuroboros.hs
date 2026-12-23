@@ -70,10 +70,10 @@ import Ouroboros.Network.Magic
 import Ouroboros.Network.Mux
     ( MiniProtocol (..)
     , MiniProtocolCb (..)
-    , MiniProtocolLimits (..)
     , MiniProtocolNum (..)
     , OuroborosApplication (..)
     , RunMiniProtocol (..)
+    , symmetricLimits
     )
 import Cardano.Network.NodeToClient
     ( NetworkConnectTracers (..)
@@ -81,6 +81,7 @@ import Cardano.Network.NodeToClient
     , NodeToClientVersionData (..)
     , connectTo
     , localSnocket
+    , maximumMiniProtocolLimits
     , withIOManager
     )
 import Ouroboros.Network.Point
@@ -147,7 +148,7 @@ instance MonadOuroboros IO where
                     , miniProtocolStart =
                         StartEagerly
                     , miniProtocolLimits =
-                        MiniProtocolLimits (fromIntegral $ maxBound @Word32)
+                        symmetricLimits maximumMiniProtocolLimits
                     , miniProtocolRun =
                         InitiatorProtocolOnly $ MiniProtocolCb $ \_ channel ->
                             let

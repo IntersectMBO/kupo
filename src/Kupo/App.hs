@@ -59,6 +59,7 @@ import Kupo.App.ChainSync
     )
 import Kupo.App.Configuration
     ( TraceConfiguration (..)
+    , nodeToClientVMax
     , nodeToClientVMin
     , resolveNetworkParameters
     )
@@ -391,7 +392,7 @@ newProducer tr chainProducer callback = do
             callback forcedRollbackCallback mailbox $ \tracerChainSync checkpoints statusToggle -> do
                 withChainSyncServer
                   statusToggle
-                  [ nodeToClientVMin .. maxBound ]
+                  [ nodeToClientVMin .. nodeToClientVMax ]
                   magic
                   slots
                   nodeSocket
@@ -437,7 +438,7 @@ withFetchBlockClient chainProducer callback = do
                     slots <- slotsPerEpochOrThrow networkParameters
                     withChainSyncServer
                         noConnectionStatusToggle
-                        [ nodeToClientVMin .. maxBound ]
+                        [ nodeToClientVMin .. nodeToClientVMax ]
                         magic
                         slots
                         nodeSocket
@@ -463,7 +464,7 @@ newFetchTipClient = \case
 
         withChainSyncServer
             noConnectionStatusToggle
-            [ nodeToClientVMin .. maxBound ]
+            [ nodeToClientVMin .. nodeToClientVMax ]
             magic
             slots
             nodeSocket

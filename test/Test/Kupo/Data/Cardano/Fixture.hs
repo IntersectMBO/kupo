@@ -19,10 +19,22 @@ module Test.Kupo.Data.Cardano.Fixture
     , metadataMap
     , outputWithReferenceScript
     , keyHash
+    , byronRegularBlock
+    , byronBoundaryBlock
+    , byronTxs
     ) where
 
 import Kupo.Prelude
 
+import Cardano.Chain.Byron.API
+    ( reAnnotateUsing
+    )
+import Cardano.Crypto
+    ( ProtocolMagicId (..)
+    , deterministicKeyGen
+    , noPassSafeSigner
+    , serializeCborHash
+    )
 import Kupo.Data.Cardano
     ( Metadata
     , Script
@@ -36,12 +48,23 @@ import Kupo.Data.Cardano
     , unsafeMetadataHashFromBytes
     , unsafeScriptHashFromBytes
     )
+import Ouroboros.Consensus.Byron.Ledger.Block
+    ( ByronBlock
+    , mkByronBlock
+    )
 import Test.Hspec
     ( Expectation
     , shouldBe
     , shouldSatisfy
     )
 
+import qualified Cardano.Chain.Block as Byron
+import qualified Cardano.Chain.Common as Byron
+import qualified Cardano.Chain.Delegation as Byron.Delegation
+import qualified Cardano.Chain.Slotting as Byron
+import qualified Cardano.Chain.Ssc as Byron
+import qualified Cardano.Chain.Update as Byron.Update
+import qualified Cardano.Chain.UTxO as Byron
 import qualified Data.ByteString as BS
 import qualified Data.Map.Strict as Map
 import qualified Kupo.Data.Database as DB
@@ -122,3 +145,104 @@ outputWithReferenceScript =
 keyHash :: Text
 keyHash =
     "00112233445566778899aabbccddeeff00112233445566778899aabb"
+
+-- | A regular block with an update proposal, two votes, two delegation certificates and the
+-- transactions of 'byronTxs'.
+byronRegularBlock :: ByronBlock
+byronRegularBlock =
+    byronBlock . Byron.ABOBBlock $ Byron.ABlock header body ()
+  where
+    header =
+        Byron.mkHeaderExplicit
+            byronProtocolMagic
+            (coerce $ serializeCborHash @Text "parent")
+            (Byron.ChainDifficulty 1)
+            byronEpochSlots
+            (Byron.SlotNumber 1)
+            delegateKey
+            (certificate 0)
+            body
+            protocolVersion
+            softwareVersion
+
+    body =
+        Byron.ABody
+            (Byron.mkTxPayload $ (`Byron.mkTxAux` mempty) <$> byronTxs)
+            Byron.SscPayload
+            (Byron.Delegation.unsafePayload [certificate 0, certificate 1])
+            (Byron.Update.payload (Just proposal) [vote True, vote False])
+
+    certificate epoch =
+        Byron.Delegation.signCertificate
+            byronProtocolMagic
+            (fst $ deterministicKeyGen delegateSeed)
+            (Byron.EpochNumber epoch)
+            (noPassSafeSigner issuerKey)
+
+    proposal =
+        Byron.Update.signProposal
+            byronProtocolMagic
+            (Byron.Update.ProposalBody protocolVersion noUpdate softwareVersion mempty)
+            (noPassSafeSigner issuerKey)
+
+    vote isApproval =
+        Byron.Update.signVote
+            byronProtocolMagic
+            (serializeCborHash proposal)
+            isApproval
+            (noPassSafeSigner issuerKey)
+
+    noUpdate =
+        Byron.Update.ProtocolParametersUpdate
+            Nothing Nothing Nothing Nothing Nothing Nothing Nothing
+            Nothing Nothing Nothing Nothing Nothing Nothing Nothing
+
+    protocolVersion =
+        Byron.Update.ProtocolVersion 1 0 0
+
+    softwareVersion =
+        Byron.Update.SoftwareVersion (Byron.Update.ApplicationName "kupo") 1
+
+    delegateSeed = BS.replicate 32 1
+    delegateKey = snd $ deterministicKeyGen delegateSeed
+    issuerKey = snd . deterministicKeyGen $ BS.replicate 32 2
+
+byronBoundaryBlock :: ByronBlock
+byronBoundaryBlock =
+    byronBlock . Byron.ABOBBoundary $ Byron.ABoundaryBlock 0 header (Byron.ABoundaryBody ()) ()
+  where
+    header =
+        Byron.UnsafeABoundaryHeader
+            (Right . coerce $ serializeCborHash @Text "parent")
+            1
+            (Byron.ChainDifficulty 1)
+            ()
+
+byronTxs :: [Byron.Tx]
+byronTxs =
+    [ tx 0, tx 1 ]
+  where
+    tx index =
+        Byron.UnsafeTx
+            (pure $ Byron.TxInUtxo (coerce $ serializeCborHash @Text "input") index)
+            (pure $ Byron.TxOut address (Byron.mkKnownLovelace @1))
+            (Byron.mkAttributes ())
+
+    address =
+        Byron.makeVerKeyAddress Byron.NetworkMainOrStage . fst . deterministicKeyGen $ BS.replicate 32 3
+
+-- | Encode and decode a block, for the bytes that consensus hashes.
+byronBlock :: Byron.ABlockOrBoundary () -> ByronBlock
+byronBlock =
+    mkByronBlock byronEpochSlots
+        . reAnnotateUsing
+            (Byron.encCBORABlockOrBoundary byronProtocolMagic byronEpochSlots)
+            (Byron.decCBORABlockOrBoundary byronEpochSlots)
+
+byronProtocolMagic :: ProtocolMagicId
+byronProtocolMagic =
+    ProtocolMagicId 764824073
+
+byronEpochSlots :: Byron.EpochSlots
+byronEpochSlots =
+    Byron.EpochSlots 21600

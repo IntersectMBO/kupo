@@ -60,6 +60,7 @@ import Kupo.Data.PartialBlock
     )
 
 import qualified Cardano.Ledger.Dijkstra.Core as Ledger
+import qualified Cardano.Ledger.MempoolTx as Ledger
 import qualified Codec.CBOR.Decoding as Cbor
 import qualified Codec.CBOR.Read as Cbor
 import qualified Data.Aeson.Key as Key
@@ -177,7 +178,7 @@ decodePartialTransaction = Json.withObject "PartialTransaction" $ \o -> do
     pure $ fromTransaction tx
   where
     decodeTx
-        :: forall era. (Ledger.EraTx era, DecCBOR (Annotator (Ledger.Tx Ledger.TopTx era)))
+        :: forall era. (Ledger.EraTx era, DecCBOR (Annotator (Ledger.MempoolTx era)))
         => Maybe Text
         -> (Ledger.Tx Ledger.TopTx era -> Transaction)
         -> ByteString
@@ -187,7 +188,7 @@ decodePartialTransaction = Json.withObject "PartialTransaction" $ \o -> do
             Left e ->
                 fail $ foldMap (\t -> "Hydra transaction of type " <> toString t <> ": ") txType <> show e
             Right tx ->
-                pure $ constructor tx
+                pure . constructor $ Ledger.unwrapMempoolTx tx
 
 -- | Hydra does not provide metadata of past transactions, so it is left out
 -- (Kupo does not store it itself, so it has no effect when folding over blocks).
