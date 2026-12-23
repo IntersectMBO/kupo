@@ -149,11 +149,11 @@ jobs:
         CARDANO_NODE_CONFIG: ${{ github.workspace }}/config/preprod/config.json
       run: sudo -E ./bin/unit --match "End-to-end (cardano-node)"
 
-    # The accept suite asks `cardano-cli` for the node tip. The attribute is
-    # cached on cache.iog.io; --max-jobs 0 stops CI from ever building it.
+    # The accept suite asks `cardano-cli` for the node tip. Take it from the flake
+    # input: Hydra builds that one for the devnet check, so it is cached.
     - name: Provide cardano-cli
       run: |
-        nix build "github:IntersectMBO/cardano-node/$CARDANO_NODE_VERSION#cardano-cli" \
+        nix build --inputs-from . cardano-node#cardano-cli \
           --builders "" --max-jobs 0 -o result-cardano-cli
         cp result-cardano-cli/bin/cardano-cli bin/cardano-cli
 
