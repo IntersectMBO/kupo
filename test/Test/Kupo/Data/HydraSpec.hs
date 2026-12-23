@@ -48,6 +48,7 @@ import Kupo.Data.Cardano
     , hashScript
     , mkOutputReference
     , pattern RequireAllOf
+    , transactionIdFromText
     )
 import Kupo.Data.Hydra
     ( decodeHydraMessage
@@ -94,10 +95,13 @@ import Test.QuickCheck.Monadic
     )
 
 import qualified Cardano.Ledger.Dijkstra.Core as Ledger
+import qualified Cardano.Ledger.MempoolTx as Ledger
+import qualified Cardano.Ledger.MempoolTx.Internal as Ledger
 import qualified Cardano.Ledger.Plutus.Data as Plutus
 import qualified Data.Aeson as Json
 import qualified Data.Aeson.Types as Json
 import qualified Data.Map as Map
+import qualified Data.Text as T
 import System.FilePath
     ( (</>)
     )
@@ -118,7 +122,8 @@ spec = parallel $ do
           let isPhase2Valid sample = either (error . toText) identity $ do
                   hex <- Json.parseEither (Json.withObject "sample" (.: "cborHex")) sample
                   bytes <- first toString $ decodeBase16 (encodeUtf8 (hex :: Text))
-                  tx <- first show $ decodeCborAnn @ConwayEra "sample" decCBOR (fromStrict bytes)
+                  tx <- bimap show Ledger.unwrapMempoolTx $
+                      decodeCborAnn @ConwayEra "sample" decCBOR (fromStrict bytes)
                   pure $ case (tx :: Ledger.Tx Ledger.TopTx ConwayEra) ^. Ledger.isPhase2ValidTxL of
                       Ledger.Phase2Valid -> True
                       Ledger.Phase2Invalid -> False
@@ -134,7 +139,7 @@ spec = parallel $ do
       context "decodePartialTransaction by envelope type" $ do
           let message ty tx = Json.object $
                   [ "type" .= t | Just t <- [ty :: Maybe Text] ] <>
-                  [ "cborHex" .= encodeBase16 (serializeCborLatest encCBOR tx) ]
+                  [ "cborHex" .= encodeBase16 (serializeCborLatest encCBOR (Ledger.UnsafeMkMempoolTx tx)) ]
           let prefix = "Error in $: Hydra transaction of type Tx ConwayEra: "
           let newDijkstraTransaction = do
                   [input, subInput] <- generate (vectorOf 2 genOutputReference)
@@ -241,6 +246,20 @@ spec = parallel $ do
                       datums partial `shouldBe` Map.fromList [(hashBinaryData datum, datum)]
                       length (appliedSubTransactions partial) `shouldBe` 0
                       length (unappliedSubTransactions partial) `shouldBe` 0
+          it "reads the phase-2 flag from the bytes of a Conway transaction" $ do
+              let input byte = "825820" <> T.replicate 32 byte <> "00"
+              -- [ { inputs, outputs, fee, collateral }, {}, false, null ]
+              let body = "a4" <> "0081" <> input "aa" <> "0180" <> "0200" <> "0d81" <> input "bb"
+              let envelope = Json.object
+                      [ "type" .= ("Tx ConwayEra" :: Text)
+                      , "cborHex" .= ("84" <> body <> "a0" <> "f4" <> "f6" :: Text)
+                      ]
+              case Json.parseEither decodePartialTransaction envelope of
+                  Left e ->
+                      expectationFailure e
+                  Right partial ->
+                      (Just <$> inputs partial) `shouldBe`
+                          [ flip mkOutputReference 0 <$> transactionIdFromText (T.replicate 32 "bb") ]
           it "decodes a Dijkstra transaction as phase-2 valid, whatever its flag" $ do
               -- The Dijkstra mempool format cannot carry `false`, so the decoder always yields a valid transaction.
               (valid, sub, input, output, _, _, _, _, _) <- newDijkstraTransaction

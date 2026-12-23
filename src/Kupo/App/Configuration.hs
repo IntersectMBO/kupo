@@ -10,6 +10,7 @@ module Kupo.App.Configuration
       hydrateChainProducer
     , resolveNetworkParameters
     , parseNetworkParameters
+    , nodeToClientVMax
     , nodeToClientVMin
 
     -- * Application Setup
@@ -76,6 +77,12 @@ import Kupo.Data.Pattern
     ( Pattern (..)
     , patternToText
     )
+import Ouroboros.Consensus.Cardano.Block
+    ( CardanoBlock
+    )
+import Ouroboros.Consensus.Node.NetworkProtocolVersion
+    ( SupportedNetworkProtocolVersion (..)
+    )
 import System.Directory
     ( doesFileExist
     )
@@ -96,6 +103,11 @@ import qualified Network.WebSockets.Tls as WSS
 
 nodeToClientVMin :: NodeToClientVersion
 nodeToClientVMin = NodeToClientV_23
+
+-- | 'maxBound' can be a version still in development.
+nodeToClientVMax :: NodeToClientVersion
+nodeToClientVMax =
+    fromMaybe maxBound . snd $ latestReleasedNodeVersion (Proxy @(CardanoBlock StandardCrypto))
 
 hydrateChainProducer :: ChainProducer () -> IO (ChainProducer (TMVar IO NetworkParameters))
 hydrateChainProducer = \case

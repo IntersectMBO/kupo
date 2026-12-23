@@ -1,6 +1,9 @@
 module Kupo.Data.Cardano.Value where
 import Kupo.Prelude
 
+import Cardano.Base.Bytes
+    ( byteArrayToShortByteString
+    )
 import Kupo.Data.Cardano.AssetId
     ( AssetId
     )
@@ -81,8 +84,10 @@ valueToJson quantityEncoding (Ledger.MaryValue (Ledger.Coin coins) (Ledger.Multi
             (\(Ledger.PolicyID (Ledger.ScriptHash (UnsafeHash policyId))) inner r ->
                 let fieldName = shortBytesToKey policyId
                  in r <> Map.foldrWithKey
-                        (\(Ledger.AssetName assetName) quantity json ->
+                        (\name quantity json ->
                             let
+                                assetName = byteArrayToShortByteString $ Ledger.assetNameToByteArray name
+
                                 k = ( if SBS.null assetName then
                                         fieldName
                                       else
