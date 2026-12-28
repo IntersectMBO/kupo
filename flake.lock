@@ -3,11 +3,11 @@
     "CHaP": {
       "flake": false,
       "locked": {
-        "lastModified": 1797791083,
-        "narHash": "sha256-JFlfEABY9ZntHfTng784cC04acEvitKh3c3aAkmNdEc=",
+        "lastModified": 1798113842,
+        "narHash": "sha256-jq8fkH2zA3NIKC1D+550KIYCyIk7BuHyugO7806C8aE=",
         "owner": "intersectmbo",
         "repo": "cardano-haskell-packages",
-        "rev": "33feb8c98b94c1de98a2f53e0ecd5840a64f271c",
+        "rev": "afdf6929aef991eaf48b2452b2543777cd991ae3",
         "type": "github"
       },
       "original": {
@@ -20,11 +20,11 @@
     "CHaP_2": {
       "flake": false,
       "locked": {
-        "lastModified": 1797762117,
-        "narHash": "sha256-igYEQtCWUUyZuIvpDLK4eLruuXuMd6A8QPOmkVt1rXU=",
+        "lastModified": 1798097333,
+        "narHash": "sha256-HVESd7UVWjBo++AnYAP7aNCvl4MS1hIpkS4S8G+lgb4=",
         "owner": "intersectmbo",
         "repo": "cardano-haskell-packages",
-        "rev": "36e1225278838542c93779cd931bd005aa472bc6",
+        "rev": "da1667c07e82db05890e5325581042f297a0e2f0",
         "type": "github"
       },
       "original": {
@@ -37,11 +37,11 @@
     "CHaP_3": {
       "flake": false,
       "locked": {
-        "lastModified": 1797791083,
-        "narHash": "sha256-JFlfEABY9ZntHfTng784cC04acEvitKh3c3aAkmNdEc=",
+        "lastModified": 1798113842,
+        "narHash": "sha256-jq8fkH2zA3NIKC1D+550KIYCyIk7BuHyugO7806C8aE=",
         "owner": "intersectmbo",
         "repo": "cardano-haskell-packages",
-        "rev": "33feb8c98b94c1de98a2f53e0ecd5840a64f271c",
+        "rev": "afdf6929aef991eaf48b2452b2543777cd991ae3",
         "type": "github"
       },
       "original": {
@@ -339,16 +339,16 @@
     "cardano-config": {
       "flake": false,
       "locked": {
-        "lastModified": 1797705228,
-        "narHash": "sha256-FuIYyKeC3Gp/fS47ubaCMZSG2k6Qsx07qziaAZDSBjM=",
+        "lastModified": 1797869087,
+        "narHash": "sha256-BmYh8RjnUTqjfE+kabl5mcoUJNzcsmt665tlcb8PmBg=",
         "owner": "IntersectMBO",
         "repo": "cardano-config",
-        "rev": "cb7b7b68f20a961dbc059e48374cf1ee06873937",
+        "rev": "a0a47d43040c79d587846e0ff6a17d529e1245c8",
         "type": "github"
       },
       "original": {
         "owner": "IntersectMBO",
-        "ref": "cardano-config-4.0.0.1",
+        "ref": "cardano-config-5.0.0.0",
         "repo": "cardano-config",
         "type": "github"
       }
@@ -400,11 +400,11 @@
         "utils": "utils_2"
       },
       "locked": {
-        "lastModified": 1797783307,
-        "narHash": "sha256-ZJ34+OGTppaGU3s82LeyCs5H72snDbUYk4gVB8F1q9U=",
+        "lastModified": 1798309156,
+        "narHash": "sha256-i+eI9TC3LAm7JyR7xq8LEEvk6vwAHm317B9zBMnnWBY=",
         "owner": "IntersectMBO",
         "repo": "cardano-node",
-        "rev": "7dbbe7a9217ba3a7f8d1c1cbc7aad7e66f0ee917",
+        "rev": "3d11801b2dbec354dfcd66943981f553a6b0093b",
         "type": "github"
       },
       "original": {
@@ -829,11 +829,11 @@
     "hackageNix": {
       "flake": false,
       "locked": {
-        "lastModified": 1797497048,
-        "narHash": "sha256-+qkrYSXzDj1jOuDsPsy/rAkzQRscuG8GMtM32WFeb40=",
+        "lastModified": 1798076711,
+        "narHash": "sha256-FQWD8VxXpAffR72txzrIga3jmKldJlaOJFwDIxDhHXo=",
         "owner": "ican-group",
         "repo": "hackage.nix",
-        "rev": "d4705b12b5cfc8717e8fcc52de7d63101d072759",
+        "rev": "d70863461ec26051de7b3b2782b4ce285547a250",
         "type": "github"
       },
       "original": {
@@ -845,11 +845,11 @@
     "hackageNix_2": {
       "flake": false,
       "locked": {
-        "lastModified": 1793099364,
-        "narHash": "sha256-Y8WYNyYuPNHgZQe/LvXrxSJ5bn9YjZ9164JH9AuNRno=",
+        "lastModified": 1798444651,
+        "narHash": "sha256-jfukrnU75ZR2weYgicB2haty3OXae4Ch1QC7G1WdZ5k=",
         "owner": "input-output-hk",
         "repo": "hackage.nix",
-        "rev": "91c28b701b637ac6c1ff977875cf2e71dfc26920",
+        "rev": "a70de99e0416f345e88da7f320b645d59c387ded",
         "type": "github"
       },
       "original": {
@@ -861,11 +861,11 @@
     "hackageNix_3": {
       "flake": false,
       "locked": {
-        "lastModified": 1793090548,
-        "narHash": "sha256-81r5GAIIsBMVkfPIEq95i9wRSf6vXL1kv0TDeeGHJmY=",
+        "lastModified": 1798444651,
+        "narHash": "sha256-jfukrnU75ZR2weYgicB2haty3OXae4Ch1QC7G1WdZ5k=",
         "owner": "input-output-hk",
         "repo": "hackage.nix",
-        "rev": "79009f315865e39a0d4c1e9564536c709456d863",
+        "rev": "a70de99e0416f345e88da7f320b645d59c387ded",
         "type": "github"
       },
       "original": {
@@ -2207,11 +2207,11 @@
         "sodium": "sodium_2"
       },
       "locked": {
-        "lastModified": 1797780918,
-        "narHash": "sha256-jbBLf7AHVeiJAImz/zYavxp0ch6KKehfuhTK0A5PdKo=",
+        "lastModified": 1798300617,
+        "narHash": "sha256-6+mByQ68nqbKaiyUvCq9Dr1bcMHchEhzYmo3ctSayAk=",
         "owner": "input-output-hk",
         "repo": "iohk-nix",
-        "rev": "20bf559424b5a3b4eb601dec8653f3be50d383d3",
+        "rev": "73e0dedc533e3463ea48313afafd686d74d5f615",
         "type": "github"
       },
       "original": {
@@ -2955,11 +2955,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1797969135,
-        "narHash": "sha256-/ryF49KXfB69ILCyS0u38HMDKIlIgYlpryuj8kCKFhU=",
+        "lastModified": 1798644074,
+        "narHash": "sha256-87gAvOM06/nsndX8cHsZc8zqwQeaStHfjWRr9/aV3Rw=",
         "ref": "master",
-        "rev": "6163162af6c718be09ad17133f0bfb8b2cae82aa",
-        "revCount": 1955,
+        "rev": "03f4311dafeec03656742d8a6de8c24437a1aae1",
+        "revCount": 1981,
         "submodules": true,
         "type": "git",
         "url": "https://github.com/IntersectMBO/ogmios"
