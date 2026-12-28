@@ -28,7 +28,9 @@ import Cardano.Crypto.Hash.Class
     , hashToBytes
     )
 import Cardano.Ledger.Binary
-    ( DecoderError
+    ( Annotator
+    , DecCBOR
+    , DecoderError
     )
 import Cardano.Ledger.Hashes
     ( unsafeMakeSafeHash
@@ -109,6 +111,7 @@ import Ouroboros.Consensus.HardFork.Combinator
 
 import qualified Cardano.Ledger.Credential as Ledger
 import qualified Cardano.Ledger.Dijkstra.Core as Ledger
+import qualified Cardano.Ledger.MempoolTx as Ledger
 import qualified Cardano.Ledger.Shelley.TxAuxData as Ledger
 import qualified Data.Aeson.Encoding as Json
 import qualified Data.Aeson.Key as Key
@@ -297,28 +300,32 @@ transactionDecoder
     -> Maybe (Ledger.IsPhase2Valid -> LByteString -> Either DecoderError Transaction)
 transactionDecoder = \case
     "shelley" ->
-        Just . const $ fmap TransactionShelley . decodeCborAnn @ShelleyEra "Tx" decCBOR
+        Just . const $ fmap TransactionShelley . decode
     "allegra" ->
-        Just . const $ fmap TransactionAllegra . decodeCborAnn @AllegraEra "Tx" decCBOR
+        Just . const $ fmap TransactionAllegra . decode
     "mary" ->
-        Just . const $ fmap TransactionMary . decodeCborAnn @MaryEra "Tx" decCBOR
+        Just . const $ fmap TransactionMary . decode
     "alonzo" ->
-        Just $ \isPhase2Valid ->
-            fmap (withValidity TransactionAlonzo isPhase2Valid) . decodeCborAnn @AlonzoEra "Tx" decCBOR
+        Just $ \isPhase2Valid -> fmap (withValidity TransactionAlonzo isPhase2Valid) . decode
     "babbage" ->
-        Just $ \isPhase2Valid ->
-            fmap (withValidity TransactionBabbage isPhase2Valid) . decodeCborAnn @BabbageEra "Tx" decCBOR
+        Just $ \isPhase2Valid -> fmap (withValidity TransactionBabbage isPhase2Valid) . decode
     "conway" ->
-        Just $ \isPhase2Valid ->
-            fmap (withValidity TransactionConway isPhase2Valid) . decodeCborAnn @ConwayEra "Tx" decCBOR
+        Just $ \isPhase2Valid -> fmap (withValidity TransactionConway isPhase2Valid) . decode
     "dijkstra" ->
-        Just $ \isPhase2Valid ->
-            fmap (withValidity TransactionDijkstra isPhase2Valid) . decodeCborAnn @DijkstraEra "Tx" decCBOR
+        Just $ \isPhase2Valid -> fmap (withValidity TransactionDijkstra isPhase2Valid) . decode
     (_ :: Text) ->
         Nothing
   where
     withValidity wrap isPhase2Valid =
         wrap . (Ledger.isPhase2ValidTxL .~ isPhase2Valid)
+
+    -- The ledger decodes a transaction in its mempool form.
+    decode
+        :: forall era. (Ledger.EraTx era, DecCBOR (Annotator (Ledger.MempoolTx era)))
+        => LByteString
+        -> Either DecoderError (Ledger.Tx Ledger.TopTx era)
+    decode =
+        fmap Ledger.unwrapMempoolTx . decodeCborAnn @era "Tx" decCBOR
 
 -- | Whether decoding a transaction from its JSON rebuilds bytes: those of its metadata always,
 -- and those of native scripts that come without CBOR that Kupo can read.

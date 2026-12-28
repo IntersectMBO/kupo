@@ -2,6 +2,9 @@ module Kupo.Data.Cardano.AssetName where
 
 import Kupo.Prelude
 
+import Cardano.Base.Bytes
+    ( byteArrayFromByteString
+    )
 import Ouroboros.Consensus.Util
     ( eitherToMaybe
     )
@@ -16,11 +19,10 @@ assetNameMaxLength = 32
 {-# INLINABLE assetNameMaxLength #-}
 
 unsafeAssetNameFromBytes :: HasCallStack => ByteString -> Ledger.AssetName
-unsafeAssetNameFromBytes bytes
-  | BS.length bytes > assetNameMaxLength =
-      error $ "tried to construct an asset name that is too long, from: " <> encodeBase16 bytes
-  | otherwise =
-    Ledger.AssetName (toShort bytes)
+unsafeAssetNameFromBytes bytes =
+    fromMaybe
+        (error $ "tried to construct an asset name that is too long, from: " <> encodeBase16 bytes)
+        (Ledger.mkAssetName $ byteArrayFromByteString bytes)
 {-# INLINABLE unsafeAssetNameFromBytes #-}
 
 assetNameFromText :: Text -> Maybe AssetName
@@ -31,5 +33,5 @@ assetNameFromText (encodeUtf8 -> bytes) = do
 
 assetNameToText :: AssetName -> Text
 assetNameToText =
-    encodeBase16 . fromShort . Ledger.assetNameBytes
+    encodeBase16 . Ledger.assetNameToByteString
 {-# INLINABLE assetNameToText #-}

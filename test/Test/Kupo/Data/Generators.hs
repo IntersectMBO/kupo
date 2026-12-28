@@ -8,8 +8,8 @@ module Test.Kupo.Data.Generators where
 
 import Kupo.Prelude
 
-import Kupo.Data.Cardano.Metadata
-    ( byteStringToByteArray
+import Cardano.Base.Bytes
+    ( byteArrayFromByteString
     )
 
 import Data.Bits
@@ -363,7 +363,7 @@ genMetadata = do
     genMetadatum = sized $ \case
         0 -> oneof
             [ I <$> arbitrary
-            , B . byteStringToByteArray <$> (choose (0, 16) >>= genBytes)
+            , B . byteArrayFromByteString <$> (choose (0, 16) >>= genBytes)
             , S . T.pack <$> (chooseVector (0, 24) (elements ['a'..'z']))
             ]
         ((truncate @Double . log . fromIntegral) -> n) -> oneof

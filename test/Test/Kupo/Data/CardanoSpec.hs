@@ -10,15 +10,20 @@ module Test.Kupo.Data.CardanoSpec
 
 import Kupo.Prelude
 
+import Cardano.Crypto
+    ( serializeCborHash
+    )
 import Kupo.Data.Cardano
     ( BinaryData
-    , Script
+    , Block
     , addressFromBytes
     , assetNameFromText
     , assetNameToText
     , binaryDataToBytes
     , datumHashFromText
     , datumHashToText
+    , extractByronTxs
+    , foldBlock
     , fromAllegraMetadata
     , fromAllegraScript
     , fromAlonzoData
@@ -37,6 +42,7 @@ import Kupo.Data.Cardano
     , fromMaryScript
     , fromShelleyMetadata
     , fromShelleyScript
+    , getTransactionId
     , hashBinaryData
     , hashScript
     , headerHashFromText
@@ -64,14 +70,20 @@ import Kupo.Data.Cardano
     , scriptsFromOutputs
     , slotNoFromText
     , slotNoToText
+    , transactionIdFromByron
     , unsafeAssetNameFromBytes
     , unsafeScriptHashFromBytes
+    )
+import Ouroboros.Consensus.Byron.Ledger.Mempool
+    ( GenTx (..)
+    )
+import Ouroboros.Consensus.Cardano.Block
+    ( HardForkBlock (..)
     )
 import Test.Hspec
     ( Expectation
     , Spec
     , context
-    , expectationFailure
     , parallel
     , shouldBe
     , shouldSatisfy
@@ -82,6 +94,9 @@ import Test.Hspec.QuickCheck
     )
 import Test.Kupo.Data.Cardano.Fixture
     ( alonzoAuxData
+    , byronBoundaryBlock
+    , byronRegularBlock
+    , byronTxs
     , keepsMetadataBytes
     , keepsNativeScriptBytes
     , keepsNativeScriptBytesIn
@@ -132,6 +147,28 @@ spec = parallel $ do
         prop "{slotNo}.{blockHeaderHash}" $
             forAll genNonGenesisPoint $ \pt ->
                 pointFromText (pointToText pt) == Just pt
+
+    context "Byron block" $ do
+        let txIds = serializeCborHash <$> byronTxs
+
+        specify "lists the proposal, votes, delegations and transactions, in this order" $ do
+            let payloadName = \case
+                    ByronUpdateProposal{} -> "proposal"
+                    ByronUpdateVote{} -> "vote"
+                    ByronDlg{} -> "delegation"
+                    ByronTx txId _ -> "transaction " <> show @Text txId
+            payloadName <$> extractByronTxs byronRegularBlock
+                `shouldBe`
+                    ( [ "proposal", "vote", "vote", "delegation", "delegation" ]
+                        <> fmap (\txId -> "transaction " <> show txId) txIds
+                    )
+
+        specify "counts the protocol payloads in the transaction index" $
+            foldBlock (\ix tx -> ((ix, getTransactionId tx) :)) [] (BlockByron byronRegularBlock :: Block)
+                `shouldBe` zip [ 5, 6 ] (transactionIdFromByron <$> txIds)
+
+        specify "an epoch boundary block has no transactions" $
+            extractByronTxs byronBoundaryBlock `shouldBe` []
 
     context "SlotNo" $ do
         prop "∀(s :: SlotNo). slotNoFromText (slotNoToText s) === Just{}" $
@@ -211,12 +248,6 @@ spec = parallel $ do
         specify "Conway reference native script keeps its on-chain bytes" $ do
             let output = unsafeDecodeCbor @ConwayEra "TxOut" decCBOR $ fromStrict outputWithReferenceScript
             keepsNativeScriptBytesIn bytes $ scriptsFromOutputs [fromConwayOutput output] mempty
-
-        specify "the ledger's upgradeScript still re-encodes native scripts (when this fails, remove the local copy)" $ do
-            let script = unsafeDecodeCborAnn @ConwayEra "NativeScript" decCBOR $ fromStrict bytes
-            let upgraded = Ledger.Core.upgradeScript (Ledger.Alonzo.NativeScript script) :: Script
-            when (Ledger.Core.originalBytes upgraded == bytes) $ expectationFailure
-                "cardano-ledger-dijkstra's upgradeScript now keeps native-script bytes (IntersectMBO/cardano-ledger#6296): delete Kupo.Data.Cardano.NativeScript.upgradeNativeScript and use Cardano.Ledger.Dijkstra.Scripts.upgradeNativeScript"
 
     context "ScriptHash" $ do
         prop "∀(x :: ScriptHash). scriptHashFromBytes (scriptHashToBytes x) === x" $

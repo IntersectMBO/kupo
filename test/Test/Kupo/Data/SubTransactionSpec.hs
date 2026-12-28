@@ -36,6 +36,7 @@ import Cardano.Ledger.BaseTypes
     ( Nonce (..)
     , ProtVer (..)
     , StrictMaybe (..)
+    , getVersion32
     , strictMaybe
     )
 import Cardano.Ledger.Keys
@@ -47,9 +48,10 @@ import Cardano.Ledger.Plutus.Data
 import Cardano.Ledger.Plutus.ExUnits
     ( ExUnits (..)
     )
-import Cardano.Protocol.Praos.BlockHeader
+import Cardano.Protocol.Leios.BlockHeader
     ( Header (Header)
-    , HeaderBody (..)
+    , HeaderBodyRaw (..)
+    , mkHeaderBody
     )
 import Cardano.Protocol.Praos.VRF
     ( mkInputVRF
@@ -637,18 +639,20 @@ mkDijkstraBlock slot txs =
     vrfKey = genKeyVRF (seed 1)
     kesKey = unsoundPureGenKeyKES (seed 2)
     hotKey = unsoundPureDeriveVerKeyKES kesKey
-    headerBody = HeaderBody
-        { hbBlockNo = BlockNo (unSlotNo slot)
-        , hbSlotNo = slot
-        , hbPrev = GenesisHash
-        , hbVk = VKey (deriveVerKeyDSIGN coldKey)
-        , hbVrfVk = deriveVerKeyVRF vrfKey
-        , hbVrfRes = evalCertified () (mkInputVRF slot NeutralNonce) vrfKey
-        , hbBodySize = fromIntegral (Ledger.blockBodySize protocolVersion body)
-        , hbBodyHash = Ledger.hashBlockBody body
-        , hbOCert = OCert hotKey 0 (KESPeriod 0) $
+    headerBody = mkHeaderBody (Proxy @DijkstraEra) HeaderBodyRaw
+        { hbrBlockNo = BlockNo (unSlotNo slot)
+        , hbrSlotNo = slot
+        , hbrPrev = GenesisHash
+        , hbrVk = VKey (deriveVerKeyDSIGN coldKey)
+        , hbrVrfVk = deriveVerKeyVRF vrfKey
+        , hbrVrfRes = evalCertified () (mkInputVRF slot NeutralNonce) vrfKey
+        , hbrBodySize = fromIntegral (Ledger.blockBodySize protocolVersion body)
+        , hbrBodyHash = Ledger.hashBlockBody body
+        , hbrOCert = OCert hotKey 0 (KESPeriod 0) $
             signedDSIGN () (OCertSignable hotKey 0 (KESPeriod 0)) coldKey
-        , hbProtVer = protocolVersion
+        , hbrVersionInfo = Ledger.BlockHeaderVersionInfo (getVersion32 $ pvMajor protocolVersion) 0
+        , hbrBlockBodyContainsLeiosCert = False
+        , hbrEbReferencesAnnouncement = SNothing
         }
     signature = unsoundPureSignedKES () 0 headerBody kesKey
     seed = mkSeedFromBytes . BS.replicate 32

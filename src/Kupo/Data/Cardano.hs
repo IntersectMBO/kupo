@@ -11,6 +11,7 @@
 module Kupo.Data.Cardano
     ( IsBlock (..)
     , UnsupportedSubTransactions (..)
+    , extractByronTxs
     , module Kupo.Data.Cardano.Address
     , module Kupo.Data.Cardano.AssetId
     , module Kupo.Data.Cardano.AssetName
@@ -54,14 +55,16 @@ import Data.Sequence.Strict
     , pattern (:<|)
     , pattern Empty
     )
+import Ouroboros.Consensus.Byron.Ledger.Block
+    ( ByronBlock
+    , byronBlockRaw
+    )
 import Ouroboros.Consensus.Byron.Ledger.Mempool
     ( GenTx (..)
+    , fromMempoolPayload
     )
 import Ouroboros.Consensus.Cardano.Block
     ( HardForkBlock (..)
-    )
-import Ouroboros.Consensus.Ledger.SupportsMempool
-    ( HasTxs (..)
     )
 import Ouroboros.Consensus.Shelley.Ledger.Block
     ( ShelleyBlock (..)
@@ -98,6 +101,10 @@ import Kupo.Data.Cardano.TransactionId
 import Kupo.Data.Cardano.TransactionIndex
 import Kupo.Data.Cardano.Value
 
+import qualified Cardano.Chain.Block as Ledger.Byron
+import qualified Cardano.Chain.Delegation as Ledger.Byron.Delegation
+import qualified Cardano.Chain.MempoolPayload as Ledger.Byron
+import qualified Cardano.Chain.Update as Ledger.Byron.Update
 import qualified Cardano.Chain.UTxO as Ledger.Byron
 import qualified Cardano.Ledger.Alonzo.Core as Ledger
 import qualified Cardano.Ledger.Alonzo.TxWits as Ledger
@@ -220,7 +227,7 @@ instance IsBlock Block where
                     _protocolUpdateOrVote ->
                         identity
              in
-                foldrWithIndex ignoreProtocolTxs result (extractTxs blk)
+                foldrWithIndex ignoreProtocolTxs result (extractByronTxs blk)
         BlockShelley (ShelleyBlock (Ledger.Block _ txs) _) ->
             foldrWithIndex (\ix -> fn ix . TransactionShelley) result (txs ^. Ledger.txSeqBlockBodyL)
         BlockAllegra (ShelleyBlock (Ledger.Block _ txs) _) ->
@@ -655,3 +662,30 @@ instance IsBlock Block where
                 Just (RedeemersDijkstra (tx ^. Ledger.witsTxL . Ledger.rdmrsTxWitsL))
             SubTransactionDijkstra tx ->
                 Just (RedeemersDijkstra (tx ^. Ledger.witsTxL . Ledger.rdmrsTxWitsL))
+
+-- | The transactions of a Byron block, protocol payloads first: Kupo's transaction index counts them.
+-- A local copy, as consensus 6.0 moved the 'HasTxs ByronBlock' instance to a test library.
+extractByronTxs
+    :: ByronBlock
+    -- ^ A regular or an epoch boundary block; the latter has no transactions.
+    -> [GenTx ByronBlock]
+extractByronTxs blk =
+    case byronBlockRaw blk of
+        Ledger.Byron.ABOBBoundary _ebb ->
+            []
+        Ledger.Byron.ABOBBlock regularBlk ->
+            fromMempoolPayload <$> payloads (Ledger.Byron.blockBody regularBlk)
+  where
+    payloads body =
+        concat
+            [ Ledger.Byron.MempoolUpdateProposal
+                <$> maybeToList (Ledger.Byron.Update.payloadProposal update)
+            , Ledger.Byron.MempoolUpdateVote
+                <$> Ledger.Byron.Update.payloadVotes update
+            , Ledger.Byron.MempoolDlg
+                <$> Ledger.Byron.Delegation.getPayload (Ledger.Byron.bodyDlgPayload body)
+            , Ledger.Byron.MempoolTx
+                <$> Ledger.Byron.aUnTxPayload (Ledger.Byron.bodyTxPayload body)
+            ]
+      where
+        update = Ledger.Byron.bodyUpdatePayload body

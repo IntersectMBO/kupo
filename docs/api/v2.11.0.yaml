@@ -81,7 +81,7 @@ info:
     Make sure to have [nix](https://nixos.org/download.html#nix-install-linux) installed with a cache:
 
     ```
-    trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= hydra.iohk.io:f/Ea+s+dFdN+3Y/G+FDgSq+a5NEWhJGzdjvKNGv0/EQ=
+    trusted-public-keys = cache.nixos.org-1:6NCHdD59X431o0gWypbMrAURkbJ16ZPMQFGspcDShjY= cache.iog.io:WRJe6Seo/cztEAe2f1vTQw26eX+7A37tnps9jdUsgJA=
     substituters = https://cache.iog.io/ https://cache.nixos.org/
     ```
 

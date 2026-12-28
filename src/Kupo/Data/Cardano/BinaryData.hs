@@ -2,6 +2,9 @@ module Kupo.Data.Cardano.BinaryData where
 
 import Kupo.Prelude
 
+import Cardano.Base.Bytes
+    ( byteArrayFromByteString
+    )
 import Kupo.Data.Cardano.DatumHash
     ( DatumHash
     )
@@ -42,7 +45,7 @@ binaryDataFromBytes
     :: ByteString
     -> Maybe BinaryData
 binaryDataFromBytes =
-    either (const Nothing) Just . Ledger.makeBinaryData . toShort
+    either (const Nothing) Just . Ledger.makeBinaryData . byteArrayFromByteString
 {-# INLINABLE binaryDataFromBytes #-}
 
 unsafeBinaryDataFromBytes
@@ -50,7 +53,7 @@ unsafeBinaryDataFromBytes
     => ByteString
     -> BinaryData
 unsafeBinaryDataFromBytes =
-    either (error . toText) identity . Ledger.makeBinaryData . toShort
+    either (error . toText) identity . Ledger.makeBinaryData . byteArrayFromByteString
 {-# INLINABLE unsafeBinaryDataFromBytes #-}
 
 -- | Keeps the decoded bytes; 'coerce' only changes the era label, as the

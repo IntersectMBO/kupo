@@ -5,8 +5,9 @@ module Kupo.Data.Cardano.Metadata
 
 import Kupo.Prelude
 
-import Data.Array.Byte
-    ( ByteArray
+import Cardano.Base.Bytes
+    ( byteArrayFromByteString
+    , byteArrayToByteString
     )
 
 import Cardano.Ledger.Allegra.TxAuxData
@@ -51,7 +52,6 @@ import qualified Data.Aeson.Encoding as Json
 import qualified Data.Aeson.Key as Json.Key
 import qualified Data.Aeson.KeyMap as Json.KeyMap
 import qualified Data.Aeson.Types as Json
-import qualified Data.ByteString.Short.Internal as SBS
 import qualified Data.Map as Map
 import qualified Data.Text as T
 import qualified Data.Text.Read as T
@@ -97,6 +97,7 @@ metadataToJson (AlonzoTxAuxData labels _ _) =
             encodeObject [("int", Json.integer n)]
         Ledger.S txt ->
             encodeObject [("string", Json.text txt)]
+        -- Copies unpinned bytes; harmless, the ledger caps metadata byte strings at 64.
         Ledger.B bytes ->
             encodeObject [("bytes", Json.text $ encodeBase16 (byteArrayToByteString bytes))]
         Ledger.List xs ->
@@ -151,7 +152,7 @@ metadataFromJson = fmap mkMetadata . Json.withObject "Metadata"
         metadatumBytesFromJson o = do
             b <- (o .: "bytes")
               >>= either (fail . toString) pure . decodeBase16 . encodeUtf8 @Text
-            pure (Ledger.B (byteStringToByteArray b))
+            pure (Ledger.B (byteArrayFromByteString b))
 
         metadatumListFromJson :: Json.Object -> Json.Parser Metadatum
         metadatumListFromJson o = do
@@ -230,11 +231,3 @@ withOriginalBytes
     -> Metadata
 withOriginalBytes auxData contents =
     MkAlonzoTxAuxData . Memo contents $ getMemoRawBytes auxData
-
--- | Converting between 'ByteArray' (unpinned) and 'ByteString' (pinned) copies the
--- bytes. Harmless: the ledger caps metadata byte strings at 64 bytes.
-byteArrayToByteString :: ByteArray -> ByteString
-byteArrayToByteString = fromShort . SBS.ShortByteString
-
-byteStringToByteArray :: ByteString -> ByteArray
-byteStringToByteArray = SBS.unShortByteString . toShort

@@ -205,6 +205,7 @@ library
     , bech32-th
     , binary
     , bytestring
+    , cardano-base
     , cardano-crypto-class
     , cardano-crypto-wrapper
     , cardano-diffusion
@@ -560,8 +561,11 @@ test-suite unit
     , aeson
     , base
     , bytestring
+    , cardano-base
     , cardano-crypto-class
+    , cardano-crypto-wrapper
     , cardano-ledger-alonzo
+    , cardano-ledger-byron
     , cardano-ledger-core
     , cardano-ledger-dijkstra
     , cardano-protocol

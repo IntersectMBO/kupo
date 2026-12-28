@@ -4,6 +4,9 @@ module Kupo.Data.Cardano.Script where
 
 import Kupo.Prelude
 
+import Cardano.Base.Bytes
+    ( byteArrayFromByteString
+    )
 import Cardano.Ledger.Binary
     ( DecoderError (..)
     )
@@ -177,7 +180,7 @@ scriptFromBytes (toLazy -> bytes) =
     plutusScript lang s =
         let
             uplc =
-                Ledger.PlutusBinary $ toShort $ toStrict s
+                Ledger.PlutusBinary . byteArrayFromByteString $ toStrict s
 
             script = maybeToRight
                 (Ledger.DecoderErrorCustom "Incompatible language and era" $ show (lang, uplc))
