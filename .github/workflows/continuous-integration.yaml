@@ -90,6 +90,13 @@ jobs:
         submodules: true
         persist-credentials: false
 
+    # Here, because the branch ruleset requires only this job.
+    - name: Lint Dockerfile
+      uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
+      with:
+        dockerfile: Dockerfile
+        failure-threshold: warning
+
     - name: Install Nix
       uses: cachix/install-nix-action@b97f05dcb019ddea06450a50ef6203d2fdc19fee # v31
       with:

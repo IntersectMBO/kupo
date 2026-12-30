@@ -582,7 +582,7 @@ info:
       | Last Babbage block | 133660799 | e757d57eb8dc9500a61c60a39fadb63d9be6973ba96ae337fd24453d4d15c343 |
       | Last Conway block  | N/A       | N/A                                                              |
 
-      See <a target="_blank" href="https://github.com/input-output-hk/cardano-configurations/tree/master/network/mainnet">configuration files for <strong>Mainnet</strong></a>.
+      See <a target="_blank" href="https://book.play.dev.cardano.org/env-mainnet.html">configuration files for <strong>Mainnet</strong></a>.
       </div>
 
       <div class="tab">
@@ -597,7 +597,7 @@ info:
       | Last Babbage block | 55814394 | bdd4baa2c81d0500a695f836332193ea06c2ce364e585057142220fc0782144c |
       | Last Conway block  | N/A      | N/A                                                              |
 
-      See <a target="_blank" href="https://github.com/input-output-hk/cardano-configurations/tree/master/network/preview">configuration files for <strong>Preview</strong></a>.
+      See <a target="_blank" href="https://book.play.dev.cardano.org/env-preview.html">configuration files for <strong>Preview</strong></a>.
       </div>
 
       <div class="tab">
@@ -612,7 +612,7 @@ info:
       | Last Babbage block | 68774372 | 36f5b4a370c22fd4a5c870248f26ac72c0ac0ecc34a42e28ced1a4e15136efa4 |
       | Last Conway block  | N/A      | N/A                                                              |
 
-      See <a target="_blank" href="https://github.com/input-output-hk/cardano-configurations/tree/master/network/preprod">configuration files for <strong>Preprod</strong></a>.
+      See <a target="_blank" href="https://book.play.dev.cardano.org/env-preprod.html">configuration files for <strong>Preprod</strong></a>.
       </div>
     </div>
 

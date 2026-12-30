@@ -22,7 +22,6 @@ env:
   # cardano-playground has no node 12 tag yet, so configs are pinned to a commit.
   CARDANO_CONFIG_REV: "c8d7b74b11d7521c6c0cb63addaa87a42f19161b"
   S3_DB_PATH: s3://${{ secrets.AWS_S3_BUCKET }}/db-preprod-node12
-  SEED_DB_PATH: s3://${{ secrets.AWS_S3_BUCKET }}/db-preprod
 
 jobs:
   sync_and_cache:
@@ -72,16 +71,8 @@ jobs:
       env:
         RUNNER_TEMP: ${{ runner.temp }}
       run: |
-        restore() {
-          nix shell nixpkgs#s5cmd -c \
-            ./.github/workflows/scripts/preprod-db-restore.sh "$1" "$RUNNER_TEMP/db-preprod"
-        }
-        restore "$S3_DB_PATH"
-        # Seeds the new prefix until it has a snapshot; remove once db-preprod-node12 is filled.
-        if ! compgen -G "$RUNNER_TEMP/db-preprod/ledger/*/meta" > /dev/null; then
-          restore "$SEED_DB_PATH"
-          rm -rf "$RUNNER_TEMP/db-preprod/ledger"
-        fi
+        nix shell nixpkgs#s5cmd -c \
+          ./.github/workflows/scripts/preprod-db-restore.sh "$S3_DB_PATH" "$RUNNER_TEMP/db-preprod"
 
     - name: Sync node
       id: sync
