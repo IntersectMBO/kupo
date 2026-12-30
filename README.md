@@ -53,10 +53,12 @@ Kupo      | Cardano-node                           | Ogmios             | Hydra
 `v2.5.*`  | `1.35.*`, `8.1.*`                      | `v5.*.*`           | N/A
 
 To index Dijkstra blocks directly from a node, use cardano-node 11.3 or later; cardano-node 11.1 and 11.2 work for earlier eras only.
+With Ogmios, use v6.15.0 for cardano-node 11.2, v6.16.0 or later for cardano-node 11.3, and v8.0.0 or later for cardano-node 12.0.
 
 When Kupo follows Ogmios, run Ogmios with `--include-transaction-cbor` (or `--include-cbor`), available since Ogmios v6.0.0.
 Kupo then reads each transaction from its CBOR, and stores metadata and native scripts with their on-chain bytes.
-Without it, Kupo rebuilds them from Ogmios' JSON, so their bytes can differ from the chain, and Kupo logs a warning.
+Without it, Kupo rebuilds metadata from Ogmios' JSON, and native scripts too unless Ogmios runs with `--include-script-cbor`.
+The rebuilt bytes can differ from the chain, and Kupo logs a warning.
 
 # System Requirements
 
@@ -158,17 +160,17 @@ the submodules that the build depends on:
 nix build -Lv 'git+https://github.com/IntersectMBO/kupo.git?submodules=1'
 
 # Specific tag or branch via ?ref=refs/heads/<branch> or ?ref=refs/tags/<tag>
-nix build -Lv 'git+https://github.com/IntersectMBO/kupo.git?submodules=1&ref=refs/tags/v2.11.0.1#kupo-musl'
+nix build -Lv 'git+https://github.com/IntersectMBO/kupo.git?submodules=1&ref=refs/tags/v2.13.0#kupo-musl'
 ```
 
 ## Sponsors
 
 A big thank to [all our sponsors 💖](https://github.com/CardanoSolutions#-sponsors).
 
-[testing strategy]: https://github.com/CardanoSolutions/kupo/tree/master/test#testing-strategy
+[testing strategy]: https://github.com/IntersectMBO/kupo/tree/master/test#testing-strategy
 [user manual]: https://cardanosolutions.github.io/kupo
 [discussions]: https://github.com/CardanoSolutions/kupo/discussions/categories/ideas?discussions_q=category%3AIdeas+sort%3Atop
-[roadmap]: https://github.com/CardanoSolutions/kupo/issues?q=is%3Aopen+is%3Aissue+label%3Aenhancement
+[roadmap]: https://github.com/IntersectMBO/kupo/issues?q=is%3Aopen+is%3Aissue+label%3Aenhancement
 
 [^1]: The maximum memory usage depends on runtime flags and internal settings. This can be made lower if necessary (possibly as small as a hundred megabytes) by tweaking those settings. The obvious counter-part being slower synchronization times when syncing over large chunks of data. When synchronized, however, this has close to no impact.
 
