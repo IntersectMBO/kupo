@@ -1,8 +1,13 @@
-### [Unreleased]
+### [2.13.0] - 2026-12-30
+
+> **Warning**
+> **Breaking-Changes**
+>
+> This release requires cardano-node 11.1 or later: older nodes are no longer supported.
 
 #### Added
 
-- Kupo now indexes Dijkstra blocks, both when it is connected directly to cardano-node and through Ogmios. Through Ogmios, it needs an Ogmios that serialises Dijkstra transactions in full (https://github.com/IntersectMBO/ogmios/pull/22 and https://github.com/IntersectMBO/ogmios/pull/24); with an older Ogmios, Kupo stops with an error at the first Dijkstra block that holds transactions. Through Ogmios, Kupo also stops at a native script with a guard clause when Ogmios does not say whether the guard is a key or a script: Kupo reads that from the clause's `origin` field, or from the script's CBOR when Ogmios runs with `--include-script-cbor`.
+- Kupo now indexes Dijkstra blocks, both when it is connected directly to cardano-node and through Ogmios. Through Ogmios, it needs Ogmios 6.15.0 or later; with an older Ogmios, Kupo stops with an error at the first Dijkstra block that holds transactions.
 
 - Kupo now indexes Dijkstra sub-transactions, instead of stopping at the first transaction that carries them. Kupo records the outputs that each sub-transaction creates and the inputs that it spends under the sub-transaction's own id, with the index of its top-level transaction in the block. A `*@<transaction id>` pattern matches the outputs of that transaction only, so the id of a top-level transaction does not match the outputs of its sub-transactions. When a top-level transaction fails phase-2 validation, its sub-transactions create and spend nothing.
 
@@ -13,7 +18,7 @@
 - `/metadata/{slot}` includes the metadata of Dijkstra sub-transactions. Each entry gains `transaction_id`, the id of the transaction that carries the metadata, and `top_level_transaction_id`, the id of the top-level transaction for a sub-transaction and `null` otherwise. The metadata of the sub-transactions of a transaction comes first, in the order the ledger applies them, followed by the metadata of the transaction itself. The `transaction_id` filter accepts the id of a sub-transaction. The sub-transactions of a transaction that fails phase-2 validation have no entry.
 
 - Kupo now records database migrations in a `migrations` table, and no longer runs heavy or breaking migrations silently at startup:
-  - When the database needs a blocking migration, Kupo refuses to start and exits with code 3. Run `kupo db migrate`, then start Kupo again.
+  - When the database needs a blocking migration, Kupo refuses to start and exits with code 3. Run `kupo db migrate`, then start Kupo again. This release adds no blocking migration; the only migration that needs action from you is the data repair for `spent_at` described below.
   - When a data repair is pending, Kupo starts but logs a warning. Run `kupo db migrate` when it suits you. An interrupted repair resumes where it stopped.
   - The new `kupo db status --workdir DIRECTORY` command lists every migration and its state, without writing to the database. Like Kupo at startup, it exits with code 3 when the database needs a blocking migration, and with code 1 when a newer version of Kupo migrated the database.
   - The new `kupo db migrate --workdir DIRECTORY` command applies the pending migrations and data repairs. Stop Kupo first. Some repairs need `--confirm-complete-index`, which confirms that the index matches `*` and was synchronised from origin.
@@ -29,13 +34,13 @@
 
 - Kupo is now built against the ledger and consensus libraries of cardano-node 12.0 (cardano-ledger-core 1.25 and ouroboros-consensus 6.1).
 
-- Kupo now works with cardano-node 11.3, both when it is connected directly to the node and through an Ogmios that supports it (https://github.com/IntersectMBO/ogmios/pull/101).
+- Kupo now works with cardano-node 11.3, both when it is connected directly to the node and through Ogmios 6.16.0 or later.
 
-- Kupo now works with cardano-node 12.0, both when it is connected directly to the node and through an Ogmios that supports it (https://github.com/IntersectMBO/ogmios/pull/104).
+- Kupo now works with cardano-node 12.0, both when it is connected directly to the node and through Ogmios 8.0.0 or later.
 
 - Fixed the input index and the redeemer reported in `spent_at` (`input_index` and `redeemer`) for transactions that spend two or more inputs. Since 2.10.0, Kupo numbered the inputs from the last one, so the index and the redeemer did not match the ledger. They now follow the ledger's input order. For the spends recorded before the upgrade, Kupo registers a data repair, and warns at every start until it is applied. If the index matches `*`, was synchronised from origin and was never pruned with `--prune-utxo`, run `kupo db migrate --confirm-complete-index` to apply it; otherwise, resynchronise.
 
-- At startup, Kupo adds three empty columns to the `inputs` table of an existing database, to prepare the indexing of Dijkstra sub-transactions. The change is automatic and instant, and needs no action.
+- At startup, Kupo adds three empty columns to the `inputs` table of an existing database, for Dijkstra sub-transactions. The change is automatic and instant, and needs no action.
 
 - Kupo now returns datums and redeemers from Babbage and Conway transaction witnesses with their on-chain bytes, as it already does for inline datums and other eras. Earlier versions returned a re-encoding of the same value, which cannot be used as-is to spend an output locked by that datum's hash. Databases built by earlier versions keep the re-encoded bytes.
 
@@ -53,11 +58,11 @@
 
 - When following a Hydra head, Kupo now reads a transaction's phase-2 validity flag, as it does when connected to a node: a transaction marked invalid spends only its collateral and creates only its collateral return. Before, Kupo indexed every Hydra transaction as valid.
 
-- When Kupo follows a node or a Hydra head, it now keeps the on-chain bytes of native scripts from transaction witnesses, auxiliary data and output reference scripts, so the scripts that `/scripts` returns and the script hashes that Kupo reports match the chain. Kupo 2.12.0 and the development builds since then re-encoded these scripts, so a script that was not in the ledger's own encoding got other bytes and, in auxiliary data and reference scripts, another hash. Resynchronise a database that Kupo 2.12.0 or such a development build synchronised from a node or a Hydra head, to correct the native scripts stored in it.
+- When Kupo follows a node or a Hydra head, it now keeps the on-chain bytes of native scripts from transaction witnesses, auxiliary data and output reference scripts, so the scripts that `/scripts` returns and the script hashes that Kupo reports match the chain. Kupo 2.12.0 (and unreleased builds after it) re-encoded these scripts, so a script that was not in the ledger's own encoding got other bytes and, in auxiliary data and reference scripts, another hash. Resynchronise a database that Kupo 2.12.0 or such an unreleased build synchronised from a node or a Hydra head, to correct the native scripts stored in it.
 
-- When Kupo follows a node, `/metadata` now returns the original bytes of each transaction's metadata in `raw`, and its `hash` matches the transaction's auxiliary data hash, for every era. Kupo used to re-encode the metadata of Shelley to Babbage transactions, and Kupo 2.12.0 and the development builds since then also re-encoded Conway metadata, so `raw` and `hash` could differ from the chain, most often for metadata in the older plain map form. This needs no resynchronisation.
+- When Kupo follows a node, `/metadata` now returns the original bytes of each transaction's metadata in `raw`, and its `hash` matches the transaction's auxiliary data hash, for every era. Kupo used to re-encode the metadata of Shelley to Babbage transactions, and Kupo 2.12.0 (and unreleased builds after it) also re-encoded Conway metadata, so `raw` and `hash` could differ from the chain, most often for metadata in the older plain map form. This needs no resynchronisation.
 
-- When Kupo follows an Ogmios that runs with `--include-transaction-cbor` or `--include-cbor` (Ogmios v6.0.0 and later), it now reads each transaction from its CBOR, as it does when it follows a node. `/metadata` then returns the original bytes of each transaction's metadata in `raw`, with a `hash` that matches the transaction's auxiliary data hash, and Kupo stores native scripts with their on-chain bytes and hashes. Without these flags, Kupo still rebuilds metadata and native scripts from Ogmios' JSON, and now logs a warning once per run that names the flag. Kupo logs the same warning when it cannot decode the CBOR of a transaction and falls back to its JSON. Native scripts that Kupo already stored from JSON keep their re-encoded bytes until you resynchronise; metadata needs no resynchronisation.
+- When Kupo follows an Ogmios that runs with `--include-transaction-cbor` or `--include-cbor` (Ogmios v6.0.0 and later), it now reads each transaction from its CBOR, as it does when it follows a node. `/metadata` then returns the original bytes of each transaction's metadata in `raw`, with a `hash` that matches the transaction's auxiliary data hash, and Kupo stores native scripts with their on-chain bytes and hashes. Without these flags, Kupo still rebuilds metadata from Ogmios' JSON, and native scripts too unless Ogmios runs with `--include-script-cbor`. Kupo now logs a warning once per run that names `--include-transaction-cbor`. Kupo logs the same warning when it cannot decode the CBOR of a transaction and falls back to its JSON. Native scripts that Kupo already stored from JSON keep their re-encoded bytes until you resynchronise; metadata needs no resynchronisation.
 
 - When Kupo follows a node, it now indexes the native scripts in the witnesses of Shelley-era transactions, with their on-chain bytes, as it already did through Ogmios. Earlier versions skipped them, so `/scripts` did not return them. Resynchronise a database that Kupo built from a node to add them.
 

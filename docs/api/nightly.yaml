@@ -8,7 +8,7 @@ info:
   version: nightly
   license:
     name: MPL-2.0
-    url: https://raw.githubusercontent.com/cardanosolutions/kupo/master/LICENSE
+    url: https://raw.githubusercontent.com/IntersectMBO/kupo/master/LICENSE
   x-logo:
     url: ./kupo.png
     altText: Kupo!
@@ -38,7 +38,7 @@ info:
     ## Manually
 
     Pre-compiled static binaries can be downloaded as build artifacts from
-    [latest releases](https://github.com/CardanoSolutions/kupo/releases) or the
+    [latest releases](https://github.com/IntersectMBO/kupo/releases) or the
     continuous [`Build` Github workflow](https://github.com/CardanoSolutions/kupo/actions/workflow/build.yaml).
 
     ```
@@ -296,7 +296,7 @@ info:
 
     Use this carefully, as too many indexes may greatly impact the database sync performances and also other queries.
 
-    Existing indexes and the overall database internal schema is [available here](https://github.com/CardanoSolutions/kupo/tree/master/db#overview).
+    Existing indexes and the overall database internal schema is [available here](https://github.com/IntersectMBO/kupo/tree/master/db#overview).
 
     # Patterns
 

@@ -66,7 +66,7 @@ Pull requests are welcome, but we do recommend to open an discussion to bring an
 
 ### :bug: How To Report A Bug
 
-Open a [Bug Ticket](https://github.com/cardanosolutions/kupo/issues/new?template=bug.md).
+Open a [Bug Ticket](https://github.com/IntersectMBO/kupo/issues/new?template=bug.md).
 
 ### :bulb: How To Propose An Idea
 

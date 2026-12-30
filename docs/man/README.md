@@ -308,7 +308,7 @@ Online documentation and API reference: <https://cardanosolutions.github.io/kupo
 : The database needs a blocking migration. Run **kupo db migrate**, then start Kupo again. **kupo db status** exits with 3 in this case too.
 
 # BUGS
-See and report issues on Github: <https://github.com/CardanoSolutions/kupo/issues>
+See and report issues on Github: <https://github.com/IntersectMBO/kupo/issues>
 
 # COPYRIGHT
 Licensed under MPL-2.0.
