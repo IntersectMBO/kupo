@@ -111,7 +111,7 @@ class CacheTests(unittest.TestCase):
             'PATH': str(self.bin) + os.pathsep + os.environ['PATH'],
             'BUCKET': str(self.bucket), 'CALL_LOG': str(self.log),
             'RUNNER_TEMP': str(self.root), 'CONFDIR': str(self.root / 'config'),
-            'CARDANO_NODE_VERSION': '11.1.3', 'DOCKER_LOG': str(self.root / 'docker-log'),
+            'CARDANO_NODE_VERSION': '12.0.1', 'DOCKER_LOG': str(self.root / 'docker-log'),
             'QUERY_COUNT': str(self.root / 'query-count'),
         }
         for name, body in [('s5cmd', S5CMD), ('docker', DOCKER), ('sleep', 'import time; time.sleep(0.01)')]:

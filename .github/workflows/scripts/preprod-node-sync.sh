@@ -49,16 +49,11 @@ check_running() {
   fi
 }
 
+# The socket opens only after the ledger replay, which can start from genesis.
 echo "Waiting for node socket..."
-deadline=$((SECONDS + 900))
 while [ ! -S "$RUNNER_TEMP/ipc/node.socket" ]; do
   check_running
   check_deadline
-  if [ "$SECONDS" -ge "$deadline" ]; then
-    echo "::error::Timed out waiting for node socket." >&2
-    docker logs --tail 100 cardano-node >&2 || true
-    exit 1
-  fi
   sleep 5
 done
 
