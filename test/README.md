@@ -8,7 +8,7 @@ The fork job conditions route checks; GitHub's restrictions on fork tokens and s
 
 ### Preprod database cache
 
-Integration tests restore the Preprod database from `s3://$AWS_S3_BUCKET/db-preprod` without uploading it. Ogmios may use the same bucket under `db-preview`; the two prefixes stay separate. Network Synchronization is the sole cache writer, scheduled at 06:17 UTC on odd-numbered days of the month, with manual dispatch also available. Scheduled and manual writers are serialized across refs. This concurrency group only coordinates runs in this repository.
+Integration tests restore the Preprod database from `s3://$AWS_S3_BUCKET/db-preprod-node12` without uploading it. Ogmios may use the same bucket under `db-preview`; the two prefixes stay separate. Network Synchronization is the sole cache writer, scheduled at 06:17 UTC on odd-numbered days of the month, with manual dispatch also available. Scheduled and manual writers are serialized across refs. This concurrency group only coordinates runs in this repository.
 
 The new workflow must first exist on the default branch for scheduling and manual dispatch to be available. After that, manual runs retain the branch/ref selector: select a reviewed repository revision because the workflow has AWS access and updates the shared Preprod cache. The synchronization input is a fraction from 0 to 1 (1 means 100%); zero is accepted. Integration tests retain their existing 99.99% threshold.
 
@@ -20,10 +20,10 @@ The helpers in `.github/workflows/scripts/` also work outside CI. Restore/save r
 
 ```bash
 nix shell nixpkgs#s5cmd -c \
-  ./.github/workflows/scripts/preprod-db-restore.sh "s3://$AWS_S3_BUCKET/db-preprod" /path/to/db-preprod
+  ./.github/workflows/scripts/preprod-db-restore.sh "s3://$AWS_S3_BUCKET/db-preprod-node12" /path/to/db-preprod
 # After running and cleanly stopping the node:
 nix shell nixpkgs#s5cmd -c \
-  ./.github/workflows/scripts/preprod-db-save.sh "s3://$AWS_S3_BUCKET/db-preprod" /path/to/db-preprod
+  ./.github/workflows/scripts/preprod-db-save.sh "s3://$AWS_S3_BUCKET/db-preprod-node12" /path/to/db-preprod
 ```
 
 Run cache and node-sync regression tests with `python3 .github/workflows/scripts/test-preprod-cache.py` (requires Bash and jq). They use local fixtures and fake S3/Docker commands without accessing AWS or starting containers.
