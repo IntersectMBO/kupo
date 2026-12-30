@@ -19,5 +19,5 @@ COPY --from=certs /etc/ssl/certs /etc/ssl/certs
 
 EXPOSE 1442/tcp
 STOPSIGNAL SIGINT
-HEALTHCHECK --interval=10s --timeout=5s --retries=1 CMD /bin/kupo health-check
+HEALTHCHECK --interval=10s --timeout=5s --retries=1 CMD ["/bin/kupo", "health-check"]
 ENTRYPOINT ["/bin/kupo"]

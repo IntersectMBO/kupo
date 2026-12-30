@@ -7,10 +7,10 @@ cabal-version: 1.12
 name:           websockets-json
 version:        1.0.0
 synopsis:       Extras for working with websockets & JSON.
-description:    Please see the README on GitHub at <https://github.com/cardanosolutions/kupo/tree/master/server/modules/websockets-json>
+description:    Please see the README on GitHub at <https://github.com/IntersectMBO/kupo/tree/master/modules/websockets-json>
 category:       Network
-homepage:       https://github.com/cardanosolutions/kupo#readme
-bug-reports:    https://github.com/cardanosolutions/kupo/issues
+homepage:       https://github.com/IntersectMBO/kupo#readme
+bug-reports:    https://github.com/IntersectMBO/kupo/issues
 author:         KtorZ <matthias.benkort@gmail.com>
 maintainer:     KtorZ <matthias.benkort@gmail.com>
 copyright:      2022 KtorZ
@@ -23,7 +23,7 @@ extra-source-files:
 
 source-repository head
   type: git
-  location: https://github.com/cardanosolutions/kupo
+  location: https://github.com/IntersectMBO/kupo
 
 library
   exposed-modules:

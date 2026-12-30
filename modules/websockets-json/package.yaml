@@ -2,12 +2,12 @@ _config: !include "../../.hpack.config.yaml"
 
 name:                websockets-json
 version:             1.0.0
-github:              "cardanosolutions/kupo"
+github:              "IntersectMBO/kupo"
 license:             MPL-2.0
 author:              "KtorZ <matthias.benkort@gmail.com>"
 maintainer:          "KtorZ <matthias.benkort@gmail.com>"
 copyright:           "2022 KtorZ"
-description:         Please see the README on GitHub at <https://github.com/cardanosolutions/kupo/tree/master/server/modules/websockets-json>
+description:         Please see the README on GitHub at <https://github.com/IntersectMBO/kupo/tree/master/modules/websockets-json>
 synopsis:            Extras for working with websockets & JSON.
 category:            Network
 
