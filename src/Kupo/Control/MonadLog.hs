@@ -86,7 +86,7 @@ import qualified Data.Aeson.Encoding as Json
 import qualified Data.Aeson.Key as Json.Key
 import qualified Data.ByteString.Builder as B
 import qualified Data.Text as T
-import qualified Data.Text.Internal.Builder as T
+import qualified Data.Text.Internal.Builder as Builder
 import qualified Data.Text.Lazy.IO as T
 import qualified Text.Builder.ANSI as Ansi
 
@@ -162,7 +162,7 @@ mkAnsiEnvelop :: Writer
 mkAnsiEnvelop h _version threadId utcTimestamp (SomeMsg _ tracerName msg) = do
     timestamp <- utcToZonedTime <$> getCurrentTimeZone <*> pure utcTimestamp
     if "tracerProgress" == tracerName && subject /= "Done" then do
-        T.hPutStr h $ T.toLazyText $ mconcat
+        T.hPutStr h $ Builder.toLazyText $ mconcat
             [ bg (Ansi.bold (fgb severity))
             , mkTime timestamp
             , context
@@ -172,7 +172,7 @@ mkAnsiEnvelop h _version threadId utcTimestamp (SomeMsg _ tracerName msg) = do
         hSetCursorColumn h 0
         hClearLine h
     else
-        T.hPutStrLn h $ T.toLazyText $ mconcat
+        T.hPutStrLn h $ Builder.toLazyText $ mconcat
             [ bg (Ansi.bold (fgb severity))
             , mkTime timestamp
             , context
@@ -212,12 +212,12 @@ mkAnsiEnvelop h _version threadId utcTimestamp (SomeMsg _ tracerName msg) = do
             )
 
     mkTime timestamp =
-        bg $ fgb $ T.fromString $
+        bg $ fgb $ Builder.fromString $
             formatTime defaultTimeLocale "%X%3Q" timestamp <> " "
 
     context =
-        let name = T.fromString $ dropWhile isLower tracerName
-            id = T.fromText $ T.drop 9 $ show threadId
+        let name = Builder.fromString $ dropWhile isLower tracerName
+            id = Builder.fromText $ T.drop 9 $ show threadId
          in fg $ " " <> id <> " ❭ " <> (Ansi.bold (name <> fg "/" <> Ansi.bold (fg subject) <> " "))
 
     (subject, details) =
@@ -231,7 +231,7 @@ mkAnsiEnvelop h _version threadId utcTimestamp (SomeMsg _ tracerName msg) = do
                 & T.dropWhile (/= ',')
                 & T.drop 1
                 & (\txt -> if T.null txt then "" else "{" <> txt)
-                & T.fromText
+                & Builder.fromText
             subject_ = str
                 & T.takeWhile (/= ',')
                 & (\txt -> if str == txt then T.dropEnd 1 txt else txt)
@@ -239,7 +239,7 @@ mkAnsiEnvelop h _version threadId utcTimestamp (SomeMsg _ tracerName msg) = do
                 & T.drop 3
                 & T.dropWhile isLower
                 & T.dropEnd 1
-                & T.fromText
+                & Builder.fromText
          in
             (subject_, details_)
 

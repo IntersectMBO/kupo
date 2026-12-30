@@ -10,8 +10,8 @@ repository cardano-haskell-packages
     d4a35cd3121aa00d18544bb0ac01c3e1691d618f462c46129271bccf39f7e8ee
 
 index-state:
-  , hackage.haskell.org 2026-10-23T00:00:00Z
-  , cardano-haskell-packages 2026-12-20T14:27:47Z
+  , hackage.haskell.org 2026-12-21T01:17:10Z
+  , cardano-haskell-packages 2026-12-24T11:21:37Z
 
 packages:
   ./
@@ -46,10 +46,11 @@ package direct-sqlite
   flags: +nomutex
 
 constraints:
-  , any.cardano-ledger-conway >= 1.25
-  , any.cardano-ledger-dijkstra >= 0.6
+  , any.cardano-ledger-conway >= 1.25.0.2
+  , any.cardano-ledger-core >= 1.25.1
+  , any.cardano-ledger-dijkstra >= 0.7
 
-  , any.ouroboros-consensus ^>= 6.0
+  , any.ouroboros-consensus ^>= 6.1
   , any.ouroboros-network ^>= 3.0
   , any.cardano-diffusion >= 2.0
 
