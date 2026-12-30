@@ -3,12 +3,12 @@ _config: !include ".hpack.config.yaml"
 name:                kupo
 version:             2.13.0
 stability:           stable
-github:              "cardanosolutions/kupo"
+github:              "IntersectMBO/kupo"
 license:             MPL-2.0
 author:              "KtorZ <matthias.benkort@gmail.com>"
 maintainer:          "matthias.benkort@gmail.com"
 copyright:           "2020-2021 KtorZ"
-description:         Please see the README on GitHub at <https://github.com/cardanosolutions/kupo/tree/master/README.md>
+description:         Please see the README on GitHub at <https://github.com/IntersectMBO/kupo/tree/master/README.md>
 synopsis:            A daemon for building lookup indexes from entities of the Cardano blockchain
 category:            Web
 
