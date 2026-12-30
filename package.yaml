@@ -1,7 +1,7 @@
 _config: !include ".hpack.config.yaml"
 
 name:                kupo
-version:             2.13.0
+version:             0
 stability:           stable
 github:              "IntersectMBO/kupo"
 license:             MPL-2.0
